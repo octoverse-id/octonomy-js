@@ -19,7 +19,7 @@ stays a faithful, ergonomic client.
 - Tag aliases are alternate identifiers that resolve to canonical tags and follow tenant/application
   compatibility rules.
 - Keep the SDK faithful to `docs/openapi.yaml`, the bundled contract reference. Where the live server
-  diverges from the generated spec — notably the `{data, pagination}` list envelope the spec omits —
+  diverges from the generated spec — notably the `{data}` / `{data, pagination}` response envelopes the spec omits —
   trust the server's real behavior and document the divergence in a comment.
 
 ## API Client Rules
@@ -27,7 +27,10 @@ stays a faithful, ergonomic client.
 - One file per resource service (`src/resources/<name>.ts`), reached from a property on `Octonomy`.
 - Methods take required inputs first and an optional `options?: RequestOptions` last; all return
   `Promise`.
-- List methods return `Page<T>` parsed from the `{data, pagination}` envelope.
+- Services read a 2xx only through `Transport.one()` (single resource, unwraps `{data: {...}}`),
+  `many()` (lists, `{data, pagination}` → `Page<T>`) or `none()` (204). None of them returns a raw
+  body; a 2xx missing its envelope throws `OctonomyMalformedResponseError`. Never add a method that
+  hands a service the raw body.
 - Non-2xx responses reject with a typed error extending `ApiError` (`NotFoundError`, `ConflictError`,
   `ValidationError`, `AuthenticationError`, `ForbiddenError`); callers use `instanceof` or `isApiError`.
   The SDK never returns error codes.
@@ -52,6 +55,9 @@ stays a faithful, ergonomic client.
 - Vitest with a mock axios adapter (see `test/helpers.ts` → `makeClient`). Assert the request method,
   path, auth headers (`Authorization`, `X-Tenant-ID`), query params, and JSON body; assert the decoded
   model / `Page` on the response side.
+- Success responses replay fixtures captured from a real server (`test/fixtures/`, via `fixture()` +
+  `replay()`); never hand-write a success body. Only shapes a conforming server cannot produce, such
+  as a missing envelope, are synthetic. See `test/fixtures/README.md`.
 - Cover success paths, the `{data, pagination}` list envelope + camelCase mapping, and error→class
   mapping (404 → `NotFoundError`, 409 → `ConflictError`, 400 → `ValidationError`).
 

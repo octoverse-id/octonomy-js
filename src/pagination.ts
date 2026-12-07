@@ -1,4 +1,4 @@
-import { isRecord, nullableString, numberOr } from "./internal";
+import { nullableString, numberOr } from "./internal";
 
 /** Metadata returned alongside every list response. */
 export interface Pagination {
@@ -24,23 +24,17 @@ export interface ListOptions {
 }
 
 /**
- * Parse a raw `{ data, pagination }` body into a typed Page, mapping each item
- * with `mapItem`.
+ * Map the `pagination` object of a list envelope. Transport.many() checks the
+ * envelope itself before calling this.
+ *
+ * @internal
  */
-export function parsePage<T>(body: unknown, mapItem: (raw: Record<string, unknown>) => T): Page<T> {
-  const record = isRecord(body) ? body : {};
-  const rawData = Array.isArray(record.data) ? record.data : [];
-  const data = rawData.filter(isRecord).map(mapItem);
-  const pagination = isRecord(record.pagination) ? record.pagination : {};
-
+export function parsePagination(raw: Record<string, unknown>): Pagination {
   return {
-    data,
-    pagination: {
-      limit: numberOr(pagination.limit),
-      offset: numberOr(pagination.offset),
-      count: numberOr(pagination.count),
-      next: nullableString(pagination.next),
-      previous: nullableString(pagination.previous),
-    },
+    limit: numberOr(raw.limit),
+    offset: numberOr(raw.offset),
+    count: numberOr(raw.count),
+    next: nullableString(raw.next),
+    previous: nullableString(raw.previous),
   };
 }

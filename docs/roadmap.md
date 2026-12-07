@@ -10,11 +10,13 @@ Copy `src/resources/tags.ts` (+ `test/tags.test.ts`) as the template, then:
 
 1. Read the matching schema(s) in [`openapi.yaml`](openapi.yaml).
 2. Add the model interface, `*Params` input types, the `fromApi`/`*ToApi`/`listToQuery` mappers
-   (camelCase ↔ snake_case; omit `undefined`), and the `*Service` class delegating to `Transport`.
+   (camelCase ↔ snake_case; omit `undefined`), and the `*Service` class delegating to
+   `Transport.one()` / `many()` / `none()` by the endpoint's response shape.
 3. Wire a property onto `Octonomy` (`src/client.ts`) and re-export the new types/class from
    `src/index.ts`.
-4. Add `makeClient`-based Vitest tests (assert method/path/headers/query/body; cover the error
-   envelope), a `## [Unreleased]` CHANGELOG entry, and update [`api.md`](api.md).
+4. Add `makeClient`-based Vitest tests that replay fixtures captured from a real server (see
+   [`test/fixtures/README.md`](../test/fixtures/README.md); assert method/path/headers/query/body;
+   cover the error envelope), a `## [Unreleased]` CHANGELOG entry, and update [`api.md`](api.md).
 
 Each item below is a good single GitHub issue (`feature/<n>-<slug>`).
 

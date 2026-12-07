@@ -1,5 +1,5 @@
 import { boolOr, nullableRecord, nullableString, numberOr, parseDate, stringOr } from "../internal";
-import { type ListOptions, type Page, parsePage } from "../pagination";
+import type { ListOptions, Page } from "../pagination";
 import type { RequestOptions, Transport } from "../transport";
 
 /**
@@ -135,45 +135,53 @@ export class TagService {
    * with a ConflictError.
    */
   async create(params: TagCreateParams, options?: RequestOptions): Promise<Tag> {
-    const body = await this.transport.request({
-      method: "POST",
-      path: "tags",
-      body: createToApi(params),
-      options,
-    });
-    return fromApi(body);
+    return this.transport.one(
+      {
+        method: "POST",
+        path: "tags",
+        body: createToApi(params),
+        options,
+      },
+      fromApi,
+    );
   }
 
   /** Retrieve a tag by id (GET /tags/{id}). */
   async get(id: string, options?: RequestOptions): Promise<Tag> {
-    const body = await this.transport.request({
-      method: "GET",
-      path: `tags/${encodeURIComponent(id)}`,
-      options,
-    });
-    return fromApi(body);
+    return this.transport.one(
+      {
+        method: "GET",
+        path: `tags/${encodeURIComponent(id)}`,
+        options,
+      },
+      fromApi,
+    );
   }
 
   /** List a page of tags (GET /tags). */
   async list(params?: TagListParams, options?: RequestOptions): Promise<Page<Tag>> {
-    const body = await this.transport.request({
-      method: "GET",
-      path: "tags",
-      query: listToQuery(params),
-      options,
-    });
-    return parsePage(body, fromApi);
+    return this.transport.many(
+      {
+        method: "GET",
+        path: "tags",
+        query: listToQuery(params),
+        options,
+      },
+      fromApi,
+    );
   }
 
   /** Partially update a tag (PATCH /tags/{id}). */
   async update(id: string, params: TagUpdateParams, options?: RequestOptions): Promise<Tag> {
-    const body = await this.transport.request({
-      method: "PATCH",
-      path: `tags/${encodeURIComponent(id)}`,
-      body: updateToApi(params),
-      options,
-    });
-    return fromApi(body);
+    return this.transport.one(
+      {
+        method: "PATCH",
+        path: `tags/${encodeURIComponent(id)}`,
+        body: updateToApi(params),
+        options,
+      },
+      fromApi,
+    );
   }
 
   /**
@@ -181,7 +189,7 @@ export class TagService {
    * deactivation, which cascades to the tag's aliases.
    */
   async delete(id: string, options?: RequestOptions): Promise<void> {
-    await this.transport.request({
+    await this.transport.none({
       method: "DELETE",
       path: `tags/${encodeURIComponent(id)}`,
       options,

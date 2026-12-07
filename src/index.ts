@@ -1,6 +1,6 @@
 export type { OctonomyConfig } from "./client";
 export { Octonomy } from "./client";
-export type { ApiErrorFields, ErrorCodeValue } from "./errors";
+export type { ApiErrorFields, ErrorCodeValue, MalformedResponseFields } from "./errors";
 export {
   ApiError,
   AuthenticationError,
@@ -11,6 +11,7 @@ export {
   NotFoundError,
   OctonomyConfigError,
   OctonomyError,
+  OctonomyMalformedResponseError,
   OctonomyTransportError,
   ValidationError,
 } from "./errors";

@@ -1,5 +1,5 @@
 import { boolOr, nullableRecord, nullableString, parseDate, stringOr } from "../internal";
-import { type ListOptions, type Page, parsePage } from "../pagination";
+import type { ListOptions, Page } from "../pagination";
 import type { RequestOptions, Transport } from "../transport";
 
 /**
@@ -98,34 +98,40 @@ export class VocabularyService {
 
   /** Create a vocabulary (POST /vocabularies). */
   async create(params: VocabularyCreateParams, options?: RequestOptions): Promise<Vocabulary> {
-    const body = await this.transport.request({
-      method: "POST",
-      path: "vocabularies",
-      body: createToApi(params),
-      options,
-    });
-    return fromApi(body);
+    return this.transport.one(
+      {
+        method: "POST",
+        path: "vocabularies",
+        body: createToApi(params),
+        options,
+      },
+      fromApi,
+    );
   }
 
   /** Retrieve a vocabulary by id (GET /vocabularies/{id}). */
   async get(id: string, options?: RequestOptions): Promise<Vocabulary> {
-    const body = await this.transport.request({
-      method: "GET",
-      path: `vocabularies/${encodeURIComponent(id)}`,
-      options,
-    });
-    return fromApi(body);
+    return this.transport.one(
+      {
+        method: "GET",
+        path: `vocabularies/${encodeURIComponent(id)}`,
+        options,
+      },
+      fromApi,
+    );
   }
 
   /** List a page of vocabularies (GET /vocabularies). */
   async list(params?: VocabularyListParams, options?: RequestOptions): Promise<Page<Vocabulary>> {
-    const body = await this.transport.request({
-      method: "GET",
-      path: "vocabularies",
-      query: listToQuery(params),
-      options,
-    });
-    return parsePage(body, fromApi);
+    return this.transport.many(
+      {
+        method: "GET",
+        path: "vocabularies",
+        query: listToQuery(params),
+        options,
+      },
+      fromApi,
+    );
   }
 
   /** Partially update a vocabulary (PATCH /vocabularies/{id}). */
@@ -134,13 +140,15 @@ export class VocabularyService {
     params: VocabularyUpdateParams,
     options?: RequestOptions,
   ): Promise<Vocabulary> {
-    const body = await this.transport.request({
-      method: "PATCH",
-      path: `vocabularies/${encodeURIComponent(id)}`,
-      body: updateToApi(params),
-      options,
-    });
-    return fromApi(body);
+    return this.transport.one(
+      {
+        method: "PATCH",
+        path: `vocabularies/${encodeURIComponent(id)}`,
+        body: updateToApi(params),
+        options,
+      },
+      fromApi,
+    );
   }
 
   /**
@@ -148,7 +156,7 @@ export class VocabularyService {
    * deletion as deactivation; the record and its history are retained.
    */
   async delete(id: string, options?: RequestOptions): Promise<void> {
-    await this.transport.request({
+    await this.transport.none({
       method: "DELETE",
       path: `vocabularies/${encodeURIComponent(id)}`,
       options,

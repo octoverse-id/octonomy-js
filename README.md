@@ -80,6 +80,10 @@ try {
 }
 ```
 
+A 2xx response missing the envelope its endpoint guarantees (`{data}`, or `{data, pagination}` for
+lists) rejects with `OctonomyMalformedResponseError` instead of returning an empty model. It usually
+means `baseUrl` is not the Octonomy API, or the server runs a release this SDK does not support.
+
 ## Pagination
 
 List methods resolve to a `Page<T>` with `data` (an array of models) and `pagination`

@@ -34,6 +34,9 @@ Tests use a mock axios adapter (via `test/helpers.ts` → `makeClient`) so no ne
   JSON body — read back through `lastRequest`, `query`, `jsonBody`, `header`.
 - **Response side:** the decoded model / `Page`, camelCase mapping, and error→class assertions via
   `rejects.toBeInstanceOf(...)` or a try/catch on `ApiError`.
+- **Captured fixtures:** success responses are replayed from `test/fixtures/` (real server captures)
+  with `fixture()` + `replay()`, and `expectCapturedRequest()` checks the SDK sent the captured request.
+  Never hand-write a success body; see `test/fixtures/README.md`.
 
 Tests live in `test/*.test.ts` and run under Vitest.
 
