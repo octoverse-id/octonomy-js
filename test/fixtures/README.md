@@ -1,7 +1,7 @@
 # Captured server fixtures
 
 Each `v1/<resource>/<case>.json` file is one request/response pair captured from a real Octonomy
-server. Tests replay the `response` through the mock axios adapter (`fixture()` + `replay()` in
+server. Tests replay the `response` through the fake `fetch` (`fixture()` + `replay()` in
 `test/helpers.ts`) and check the SDK sent the captured `request` (`expectCapturedRequest()`).
 
 **Success responses in tests come from these files, never from hand-written bodies**, so a test cannot

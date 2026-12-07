@@ -1,19 +1,24 @@
-import axios, {
-  type AxiosAdapter,
-  AxiosHeaders,
-  type AxiosInstance,
-  type AxiosResponse,
-} from "axios";
-import { ApiError, OctonomyMalformedResponseError, OctonomyTransportError } from "./errors";
-import { isRecord, nullableString } from "./internal";
+import {
+  ApiError,
+  OctonomyMalformedResponseError,
+  OctonomyTransportError,
+  type TransportErrorReason,
+} from "./errors";
+import type { FetchLike, FetchLikeBody, FetchLikeInit, FetchLikeResponse } from "./fetch";
+import { isRecord } from "./internal";
 import { type Page, parsePagination } from "./pagination";
+import { causeCodeOf, causeNameOf } from "./redact";
 import { VERSION } from "./version";
 
 /** Per-call request options. */
 export interface RequestOptions {
   /** Overrides the configured actor id for one call (sent as X-Actor-ID). */
   actorId?: string;
-  /** Aborts the request when the signal fires. */
+  /**
+   * Aborts the request when the signal fires; the call rejects with
+   * `OctonomyTransportError` reason `aborted`. Pass one for a deadline shorter
+   * than the client's `timeout`.
+   */
   signal?: AbortSignal;
 }
 
@@ -23,9 +28,10 @@ export interface TransportConfig {
   token: string;
   tenantId: string;
   actorId?: string;
-  timeout?: number;
+  /** Milliseconds for the whole exchange, body included; 0 disables. */
+  timeout: number;
   userAgent?: string;
-  adapter?: AxiosAdapter;
+  fetch?: FetchLike;
 }
 
 interface RequestArgs {
@@ -47,8 +53,9 @@ const API_PREFIX = "/api/v1";
 
 /**
  * Transport is the single HTTP entry point. It builds requests under the
- * /api/v1 prefix, attaches the auth/tenant headers, sends them through axios,
- * and converts non-2xx responses into typed errors.
+ * /api/v1 prefix, attaches the auth/tenant headers, sends them through the
+ * platform `fetch` (or the injected one), and converts non-2xx responses into
+ * typed errors.
  *
  * Services read a 2xx only through one(), many() or none(), chosen by the
  * endpoint's response shape. None of them hands a service the raw body, so a
@@ -64,24 +71,30 @@ const API_PREFIX = "/api/v1";
  * @internal
  */
 export class Transport {
-  private readonly http: AxiosInstance;
-  private readonly actorId: string | null;
+  // Private fields keep the token out of util.inspect, JSON.stringify and
+  // property enumeration of the client graph.
+  readonly #fetch: FetchLike;
+  readonly #root: string;
+  readonly #headers: Readonly<Record<string, string>>;
+  readonly #token: string;
+  readonly #actorId: string | null;
+  readonly #timeout: number;
 
   constructor(config: TransportConfig) {
-    this.actorId = config.actorId ?? null;
-    this.http = axios.create({
-      baseURL: `${config.baseUrl.replace(/\/+$/, "")}${API_PREFIX}`,
-      timeout: config.timeout,
-      adapter: config.adapter,
-      // The SDK owns status handling so it can map errors to typed exceptions.
-      validateStatus: () => true,
-      headers: {
-        Authorization: `Bearer ${config.token}`,
-        "X-Tenant-ID": config.tenantId,
-        Accept: "application/json",
-        "User-Agent": config.userAgent ?? `octonomy-js/${VERSION}`,
-      },
-    });
+    // Resolve the global at call time, and never call it as a method: a
+    // browser-style fetch throws "Illegal invocation" when `this` is not the
+    // global object.
+    this.#fetch = config.fetch ?? ((input, init) => globalThis.fetch(input, init));
+    this.#root = `${config.baseUrl.replace(/\/+$/, "")}${API_PREFIX}`;
+    this.#token = config.token;
+    this.#actorId = config.actorId ?? null;
+    this.#timeout = config.timeout;
+    this.#headers = {
+      Authorization: `Bearer ${config.token}`,
+      "X-Tenant-ID": config.tenantId,
+      Accept: "application/json",
+      "User-Agent": config.userAgent ?? `octonomy-js/${VERSION}`,
+    };
   }
 
   /**
@@ -132,46 +145,165 @@ export class Transport {
 
   /** Send the request and return the 2xx; throw a typed error for anything else. */
   private async send(args: RequestArgs): Promise<Received> {
-    const headers: Record<string, string> = {};
-    const actor = args.options?.actorId ?? this.actorId;
+    const headers: Record<string, string> = { ...this.#headers };
+    const actor = args.options?.actorId ?? this.#actorId;
     if (actor) {
       headers["X-Actor-ID"] = actor;
     }
-
-    let response: AxiosResponse<unknown>;
-    try {
-      response = await this.http.request({
-        method: args.method,
-        url: args.path,
-        params: args.query,
-        data: args.body,
-        headers,
-        signal: args.options?.signal,
-      });
-    } catch (cause) {
-      const message = cause instanceof Error ? cause.message : String(cause);
-      throw new OctonomyTransportError(`octonomy: request failed: ${message}`, { cause });
+    const init: Omit<FetchLikeInit, "signal"> = { method: args.method, headers };
+    if (args.body !== undefined) {
+      headers["Content-Type"] = "application/json";
+      init.body = JSON.stringify(args.body);
     }
 
+    const response = await this.exchange(buildUrl(this.#root, args), init, args);
+    const body = decodeBody(response.text);
     if (response.status < 200 || response.status >= 300) {
-      throw ApiError.fromResponse(response.status, response.data);
+      throw ApiError.fromResponse(response.status, body);
+    }
+    return { status: response.status, body, requestId: response.requestId };
+  }
+
+  /**
+   * Run one fetch and read its whole body under the client timeout and the
+   * caller's signal. Both feed one AbortController through listeners released
+   * in `finally`: `AbortSignal.any` would leave dependent signals on a reused
+   * caller signal until garbage collection.
+   */
+  private async exchange(
+    url: string,
+    init: Omit<FetchLikeInit, "signal">,
+    args: RequestArgs,
+  ): Promise<{ status: number; text: string; requestId: string | null }> {
+    const callerSignal = args.options?.signal;
+    if (callerSignal?.aborted) {
+      throw this.transportError("aborted", args, null);
     }
 
-    return {
-      status: response.status,
-      body: response.data,
-      requestId: requestIdOf(response.headers),
+    const controller = new AbortController();
+    let stopped: "timeout" | "aborted" | null = null;
+    const onAbort = (): void => {
+      stopped ??= "aborted";
+      controller.abort();
     };
+    callerSignal?.addEventListener("abort", onAbort, { once: true });
+    const timer =
+      this.#timeout > 0
+        ? setTimeout(() => {
+            stopped ??= "timeout";
+            controller.abort();
+          }, this.#timeout)
+        : undefined;
+
+    const fetchImpl = this.#fetch;
+    try {
+      const response: FetchLikeResponse = await fetchImpl(url, {
+        ...init,
+        signal: controller.signal,
+      });
+      const text = await readText(response.body);
+      return {
+        status: response.status,
+        text,
+        requestId: response.headers.get("X-Request-ID"),
+      };
+    } catch (error) {
+      throw this.transportError(stopped ?? "network", args, error);
+    } finally {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+      }
+      callerSignal?.removeEventListener("abort", onAbort);
+    }
+  }
+
+  /**
+   * Build the error for a request that got no usable response. The underlying
+   * error is read for its name and code only and never attached, so nothing it
+   * carries (the request, its headers) reaches the caller's logs.
+   */
+  private transportError(
+    reason: TransportErrorReason,
+    args: RequestArgs,
+    error: unknown,
+  ): OctonomyTransportError {
+    const endpoint = `${args.method} ${API_PREFIX}/${args.path}`;
+    if (reason === "timeout") {
+      return new OctonomyTransportError(
+        `octonomy: ${endpoint} timed out after ${this.#timeout} ms. The client timeout covers ` +
+          "the whole exchange, including reading the response body; raise `timeout` if the " +
+          "server is slow but healthy.",
+        { reason, causeCode: null },
+      );
+    }
+    if (reason === "aborted") {
+      return new OctonomyTransportError(
+        `octonomy: ${endpoint} was aborted by the caller's signal.`,
+        { reason, causeCode: null },
+      );
+    }
+    const causeCode = causeCodeOf(error, this.#token);
+    const detail = [causeNameOf(error), causeCode].filter((part) => part !== null).join(", ");
+    return new OctonomyTransportError(
+      `octonomy: ${endpoint} failed before a response arrived (${detail}). Check that baseUrl ` +
+        "is reachable from this host, including any proxy between them.",
+      { reason, causeCode },
+    );
   }
 }
 
-/** The X-Request-ID response header, if the server sent one. */
-function requestIdOf(headers: AxiosResponse["headers"]): string | null {
-  // axios hands adapters' headers back as AxiosHeaders (case-insensitive get);
-  // the raw-object branch only satisfies the declared type.
-  const value =
-    headers instanceof AxiosHeaders ? headers.get("X-Request-ID") : headers["x-request-id"];
-  return nullableString(value);
+/** The request URL: the API root, the service's path and its query string. */
+function buildUrl(root: string, args: RequestArgs): string {
+  const search = new URLSearchParams(args.query ?? {}).toString();
+  return search === "" ? `${root}/${args.path}` : `${root}/${args.path}?${search}`;
+}
+
+/**
+ * Read a whole response body as UTF-8 text. Chunks are collected and joined
+ * once rather than concatenated per read.
+ */
+async function readText(body: FetchLikeBody | null): Promise<string> {
+  if (body === null) {
+    return "";
+  }
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) {
+        break;
+      }
+      chunks.push(chunk.value);
+      size += chunk.value.byteLength;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const joined = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    joined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(joined);
+}
+
+/**
+ * The response body as JSON when it parses, else the raw text (an empty body
+ * stays ""), as the earlier axios transport decoded it: the envelope checks and the
+ * status-based error fallback then see the same values.
+ */
+function decodeBody(text: string): unknown {
+  if (text === "") {
+    return "";
+  }
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return text;
+  }
 }
 
 /** An object with at least one key: what a serialized Octonomy resource always is. */

@@ -20,15 +20,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resource under `data`. ([#49](https://github.com/octoverse-id/octonomy-js/issues/49))
 
 ### Added
+- `FetchLike` and its request and response types: the structural `fetch` shape `OctonomyConfig.fetch`
+  accepts. The global `fetch` and undici's `fetch` both fit it.
 - `OctonomyMalformedResponseError` (with `statusCode` and `requestId`), thrown when a 2xx response is
   missing the envelope its endpoint guarantees, instead of returning an empty model or page.
 
 ### Changed
 - **Breaking:** a list method that receives a 2xx without a well-formed `{data, pagination}` envelope
   now throws `OctonomyMalformedResponseError`. It used to resolve to an empty `Page`.
-- **Breaking:** the minimum supported Node version is now 20 (`engines.node: ">=20"`). Node 18
-  reached end-of-life in April 2025 and the test runner no longer starts on it. The CI matrix now
-  covers Node 20, 22, and 24, and the bundle targets `node20`.
+- **Breaking:** the minimum supported Node version is now 22 (`engines.node: ">=22"`). Node 18
+  and Node 20 have reached end-of-life (Node 20 on 2026-04-30), and the next majors of the test and
+  build tools drop them. CI covers Node 22 and 24, and the bundle targets `node22`.
+  ([#54](https://github.com/octoverse-id/octonomy-js/issues/54))
+- **Breaking:** the transport uses the platform `fetch` instead of axios, so the package has no
+  runtime dependencies. `OctonomyConfig.adapter` is removed; inject a `fetch` through the new
+  `OctonomyConfig.fetch` instead.
+- **Breaking:** `HTTP_PROXY` and `HTTPS_PROXY` are no longer applied automatically (axios read
+  them; Node's global `fetch` does not). Inject undici's `fetch` with a `ProxyAgent`, as the README's
+  "Proxies" section shows.
+- **Breaking:** every request has a 30-second default timeout, covering the whole exchange including
+  the response body (before, there was none). `timeout: 0` disables it, and a `timeout` that is not
+  an integer from 0 to 2147483647 throws `OctonomyConfigError`.
+- **Breaking:** `OctonomyTransportError` no longer carries the underlying error as `cause`, because
+  that error could hold the request's `Authorization` header. It exposes `reason` (`network`,
+  `timeout` or `aborted`) and `causeCode` (a recognized platform code such as `ECONNREFUSED`)
+  instead, and its constructor takes `(message, { reason, causeCode })`. A call whose `signal` is
+  already aborted rejects without sending.
 
 ## [0.1.0] - 2026-06-09
 

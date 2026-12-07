@@ -1,7 +1,7 @@
 # Contributing to octonomy-js
 
 Thanks for contributing! This is the official TypeScript SDK for the Octonomy taxonomy service — a
-hand-written, axios-based client. Please keep the runtime dependency surface minimal.
+hand-written client with no runtime dependencies (it uses the platform `fetch`). Please keep it that way.
 
 ## Getting started
 
@@ -14,7 +14,7 @@ npm test
 
 Install with `--ignore-scripts`, as CI does, so no dependency's install script runs on your machine.
 
-Requires Node 20+. axios is the only runtime dependency; everything else is a devDependency.
+Requires Node 22+. There are no runtime dependencies; everything installed is a devDependency.
 
 ## Quality gates
 
@@ -35,7 +35,7 @@ Apply formatting/lint fixes with `npm run format` or `npm run lint:fix`.
 These mirror [AGENTS.md](AGENTS.md):
 
 - `strict` TypeScript, **no `any`** (use `unknown` + narrowing from `src/internal.ts`).
-- **axios is the only runtime dependency.**
+- **No runtime dependencies**; the transport uses the platform `fetch`.
 - One file per resource service (`src/resources/*.ts`), reached from a property on `Octonomy`.
 - Methods take required inputs first, `options?: RequestOptions` last; all return `Promise`.
 - Services read a 2xx only through `Transport.one()` / `many()` / `none()`, which check the
@@ -48,7 +48,7 @@ These mirror [AGENTS.md](AGENTS.md):
 
 ## Testing expectations
 
-- Vitest + a mock axios adapter (`test/helpers.ts` → `makeClient`). Assert request
+- Vitest + a fake `fetch` (`test/helpers.ts` → `makeClient`). Assert request
   method/path/headers/query/body and the decoded response.
 - Replay success responses from the captured server fixtures in `test/fixtures/`; never hand-write a
   success body.

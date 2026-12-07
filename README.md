@@ -5,8 +5,9 @@
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
 The official TypeScript client for [Octonomy](https://github.com/octoverse-id/octonomy) — a
-multi-tenant, multi-application tag management and taxonomy service. A hand-written, axios-based client
-for the stable REST **v1** API, shipped as dual ESM + CJS with full type declarations.
+multi-tenant, multi-application tag management and taxonomy service. A hand-written client
+for the stable REST **v1** API with no runtime dependencies (it uses the platform `fetch`), shipped as
+dual ESM + CJS with full type declarations.
 
 > **Status:** `0.1.0` — early. The transport, auth, error, and pagination foundation plus the
 > **Vocabularies** and **Tags** resources are implemented. The remaining resources are tracked in
@@ -18,7 +19,7 @@ for the stable REST **v1** API, shipped as dual ESM + CJS with full type declara
 npm install @octoverse-id/octonomy
 ```
 
-Requires Node 20+ (or any runtime with `axios`). Works in both ESM (`import`) and CommonJS (`require`).
+Requires Node.js 22 or later. Works in both ESM (`import`) and CommonJS (`require`).
 
 ## Quickstart
 
@@ -59,7 +60,40 @@ Every request carries credentials from the constructor config:
 await client.tags.update(id, { isActive: false }, { actorId: "svc-catalog" });
 ```
 
-You can also pass `timeout`, `userAgent`, or a custom axios `adapter` (for proxies/retries/tests).
+You can also pass:
+
+- `timeout`: milliseconds allowed for each request, including reading the response body. The default
+  is 30000; `0` disables it. For a shorter deadline on one call, pass `{ signal }` in its options.
+- `userAgent`: replaces the default `octonomy-js/<version>`.
+- `fetch`: the `fetch` used for every request, to log, trace or proxy requests. It defaults to the
+  global `fetch`.
+
+## Proxies
+
+Node's global `fetch` does not read `HTTP_PROXY` or `HTTPS_PROXY` on its own. To send requests through
+a proxy, inject the `undici` package's `fetch` with its `ProxyAgent`, so both come from one package:
+
+```bash
+npm install undici@8   # undici 8 needs Node.js 22.19.0 or later
+```
+
+```ts
+import { Octonomy } from "@octoverse-id/octonomy";
+import { ProxyAgent, fetch as undiciFetch } from "undici";
+
+const dispatcher = new ProxyAgent("http://proxy.internal:3128");
+
+const client = new Octonomy({
+  baseUrl: "https://octonomy.example.com",
+  token: "svc_live_...",
+  tenantId: "acme",
+  fetch: (url, init) => undiciFetch(url, { ...init, dispatcher }),
+});
+```
+
+Node.js 22.21+ and 24.5+ also accept `node --use-env-proxy`, which makes the global `fetch` apply
+those variables. The SDK works with it but does not rely on it: earlier 22.x and 24.x releases lack
+the flag.
 
 ## Errors
 
@@ -79,6 +113,11 @@ try {
   }
 }
 ```
+
+A request that gets no usable response rejects with `OctonomyTransportError`. Its `reason` is
+`network` (with the platform error code, such as `ECONNREFUSED`, in `causeCode`), `timeout` or
+`aborted`. It never carries the underlying error, which can hold your token. A write whose request
+timed out or failed in transit may still have happened: read the resource back before retrying.
 
 A 2xx response missing the envelope its endpoint guarantees (`{data}`, or `{data, pagination}` for
 lists) rejects with `OctonomyMalformedResponseError` instead of returning an empty model. It usually

@@ -1,57 +1,82 @@
 import { readFileSync } from "node:fs";
-import {
-  type AxiosAdapter,
-  AxiosHeaders,
-  type AxiosResponse,
-  type InternalAxiosRequestConfig,
-} from "axios";
 import { expect } from "vitest";
-import { Octonomy, type OctonomyConfig } from "../src";
+import { type FetchLike, Octonomy, type OctonomyConfig } from "../src";
 
 export interface MockResponse {
   status: number;
+  /** A string is sent as-is; anything else is sent as its JSON text. */
   data: unknown;
   headers?: Record<string, string>;
 }
 
-export interface MockServer {
-  client: Octonomy;
-  requests: InternalAxiosRequestConfig[];
+/** One request the fake fetch received. */
+export interface CapturedRequest {
+  method: string;
+  /** The absolute URL, query string included. */
+  url: string;
+  headers: Record<string, string>;
+  body: string | undefined;
+  signal: AbortSignal;
 }
 
-/** Build a client backed by a queue of canned responses via a mock axios adapter. */
+export interface MockServer {
+  client: Octonomy;
+  requests: CapturedRequest[];
+}
+
+/** Statuses whose responses cannot carry a body. */
+const NULL_BODY_STATUSES = new Set([204, 205, 304]);
+
+/** Build the platform Response a fake fetch returns for a canned response. */
+export function toResponse(next: MockResponse): Response {
+  const text = typeof next.data === "string" ? next.data : JSON.stringify(next.data);
+  const body = NULL_BODY_STATUSES.has(next.status) || text === "" ? null : text;
+  return new Response(body, { status: next.status, headers: next.headers });
+}
+
+/**
+ * A fake fetch that answers from a queue of canned responses and records every
+ * request. A request beyond the queue fails as "unexpected request #n".
+ */
+export function fakeFetch(responses: MockResponse[]): {
+  fetch: FetchLike;
+  requests: CapturedRequest[];
+} {
+  const requests: CapturedRequest[] = [];
+  const fetch: FetchLike = async (url, init) => {
+    requests.push({
+      method: init.method,
+      url,
+      headers: { ...init.headers },
+      body: init.body,
+      signal: init.signal,
+    });
+    const next = responses[requests.length - 1];
+    if (next === undefined) {
+      throw new Error(`unexpected request #${requests.length}: ${init.method} ${url}`);
+    }
+    return toResponse(next);
+  };
+  return { fetch, requests };
+}
+
+/** Build a client backed by a queue of canned responses via a fake fetch. */
 export function makeClient(
   responses: MockResponse[],
   config: Partial<OctonomyConfig> = {},
 ): MockServer {
-  const requests: InternalAxiosRequestConfig[] = [];
-  let index = 0;
-
-  const adapter: AxiosAdapter = async (request) => {
-    requests.push(request);
-    const next = responses[index++] ?? { status: 200, data: {} };
-    const response: AxiosResponse = {
-      data: next.data,
-      status: next.status,
-      statusText: "",
-      headers: new AxiosHeaders(next.headers),
-      config: request,
-    };
-    return response;
-  };
-
+  const fake = fakeFetch(responses);
   const client = new Octonomy({
     baseUrl: "https://octonomy.test",
     token: "test-token",
     tenantId: "tenant-1",
-    adapter,
+    fetch: fake.fetch,
     ...config,
   });
-
-  return { client, requests };
+  return { client, requests: fake.requests };
 }
 
-export function lastRequest(server: MockServer): InternalAxiosRequestConfig {
+export function lastRequest(server: MockServer): CapturedRequest {
   const request = server.requests.at(-1);
   if (!request) {
     throw new Error("no request was captured");
@@ -59,28 +84,36 @@ export function lastRequest(server: MockServer): InternalAxiosRequestConfig {
   return request;
 }
 
-export function fullUrl(request: InternalAxiosRequestConfig): string {
-  return `${request.baseURL ?? ""}/${request.url ?? ""}`;
+/** The request URL without its query string. */
+export function fullUrl(request: CapturedRequest): string {
+  const url = new URL(request.url);
+  return `${url.origin}${url.pathname}`;
 }
 
-export function method(request: InternalAxiosRequestConfig): string {
-  return (request.method ?? "").toUpperCase();
+export function method(request: CapturedRequest): string {
+  return request.method.toUpperCase();
 }
 
-export function header(request: InternalAxiosRequestConfig, name: string): string {
-  const value = request.headers.get(name);
-  return value == null ? "" : String(value);
+/** A request header by case-insensitive name, or "" when absent. */
+export function header(request: CapturedRequest, name: string): string {
+  const wanted = name.toLowerCase();
+  for (const [key, value] of Object.entries(request.headers)) {
+    if (key.toLowerCase() === wanted) {
+      return value;
+    }
+  }
+  return "";
 }
 
-export function jsonBody(request: InternalAxiosRequestConfig): Record<string, unknown> {
-  if (typeof request.data !== "string" || request.data === "") {
+export function jsonBody(request: CapturedRequest): Record<string, unknown> {
+  if (request.body === undefined || request.body === "") {
     return {};
   }
-  return JSON.parse(request.data) as Record<string, unknown>;
+  return JSON.parse(request.body) as Record<string, unknown>;
 }
 
-export function query(request: InternalAxiosRequestConfig): Record<string, string> {
-  return (request.params as Record<string, string> | undefined) ?? {};
+export function query(request: CapturedRequest): Record<string, string> {
+  return Object.fromEntries(new URL(request.url).searchParams);
 }
 
 /**
@@ -110,9 +143,9 @@ export function fixture(name: string): Fixture {
 }
 
 /**
- * Replay a fixture's response through the mock adapter as the JSON text the
- * server sent (an empty string for a bodiless 204), so axios decodes it as it
- * would off the wire.
+ * Replay a fixture's response through the fake fetch as the JSON text the
+ * server sent (no body for a 204), so the SDK decodes it as it would off the
+ * wire.
  */
 export function replay(captured: Fixture): MockResponse {
   const { status, headers, body } = captured.response;
@@ -120,12 +153,9 @@ export function replay(captured: Fixture): MockResponse {
 }
 
 /** Assert the SDK sent the request the fixture was captured from. */
-export function expectCapturedRequest(
-  request: InternalAxiosRequestConfig,
-  captured: Fixture,
-): void {
+export function expectCapturedRequest(request: CapturedRequest, captured: Fixture): void {
   expect(method(request)).toBe(captured.request.method);
-  expect(new URL(fullUrl(request)).pathname).toBe(captured.request.path);
+  expect(new URL(request.url).pathname).toBe(captured.request.path);
   expect(query(request)).toEqual(captured.request.query);
   expect(jsonBody(request)).toEqual(captured.request.body ?? {});
 }

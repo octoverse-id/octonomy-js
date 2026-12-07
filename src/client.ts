@@ -1,8 +1,14 @@
-import type { AxiosAdapter } from "axios";
 import { OctonomyConfigError } from "./errors";
+import type { FetchLike } from "./fetch";
 import { TagService } from "./resources/tags";
 import { VocabularyService } from "./resources/vocabularies";
 import { Transport } from "./transport";
+
+/** The default request timeout, in milliseconds. */
+export const DEFAULT_TIMEOUT_MS = 30_000;
+
+/** The largest delay `setTimeout` accepts (2³¹−1 ms, about 24.8 days). */
+const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 
 /** Configuration for the Octonomy client. */
 export interface OctonomyConfig {
@@ -14,12 +20,21 @@ export interface OctonomyConfig {
   tenantId: string;
   /** Default actor id sent as `X-Actor-ID` (overridable per call). */
   actorId?: string;
-  /** Request timeout in milliseconds. */
+  /**
+   * Milliseconds allowed for each request, covering the whole exchange
+   * including reading the response body. Defaults to 30000; `0` disables the
+   * timeout. Must be an integer from 0 to 2147483647. For a shorter deadline on
+   * one call, pass `signal` in its `RequestOptions`.
+   */
   timeout?: number;
   /** Overrides the default `octonomy-js/<version>` User-Agent. */
   userAgent?: string;
-  /** Custom axios adapter (for tests, proxies, or alternative transports). */
-  adapter?: AxiosAdapter;
+  /**
+   * The `fetch` used for every request; defaults to the global `fetch`. Inject
+   * one to log or trace requests, or to route them through a proxy (see the
+   * README). The SDK calls it with a string URL and never as a method.
+   */
+  fetch?: FetchLike;
 }
 
 /**
@@ -43,9 +58,9 @@ export class Octonomy {
       token: config.token,
       tenantId: config.tenantId,
       actorId: config.actorId,
-      timeout: config.timeout,
+      timeout: config.timeout ?? DEFAULT_TIMEOUT_MS,
       userAgent: config.userAgent,
-      adapter: config.adapter,
+      fetch: config.fetch,
     });
     this.vocabularies = new VocabularyService(transport);
     this.tags = new TagService(transport);
@@ -80,6 +95,34 @@ function validateConfig(config: OctonomyConfig): void {
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
     throw new OctonomyConfigError(
       `octonomy: baseUrl must be an http(s) URL, got "${config.baseUrl}"`,
+    );
+  }
+  validateTimeout(config.timeout);
+  if (config.fetch !== undefined && typeof config.fetch !== "function") {
+    throw new OctonomyConfigError("octonomy: fetch must be a function with the shape of fetch()");
+  }
+  if (config.fetch === undefined && typeof globalThis.fetch !== "function") {
+    throw new OctonomyConfigError(
+      "octonomy: this runtime has no global fetch. Use Node.js 22 or later, or pass a fetch " +
+        "implementation as config.fetch.",
+    );
+  }
+}
+
+function validateTimeout(timeout: unknown): void {
+  if (timeout === undefined) {
+    return;
+  }
+  if (
+    typeof timeout !== "number" ||
+    !Number.isInteger(timeout) ||
+    timeout < 0 ||
+    timeout > MAX_TIMEOUT_MS
+  ) {
+    const shown = typeof timeout === "number" ? String(timeout) : `a ${typeof timeout}`;
+    throw new OctonomyConfigError(
+      `octonomy: timeout must be an integer number of milliseconds from 0 to ${MAX_TIMEOUT_MS} ` +
+        `(0 disables it), got ${shown}`,
     );
   }
 }

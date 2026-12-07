@@ -1,7 +1,7 @@
 # Architecture
 
-`octonomy-js` is a thin, hand-written client for the Octonomy REST **v1** API, built on axios and
-published as dual ESM + CJS. The design goal is that an agent (or human) can add a new resource by
+`octonomy-js` is a thin, hand-written client for the Octonomy REST **v1** API, built on the platform
+`fetch` with no runtime dependencies, and published as dual ESM + CJS. The design goal is that an agent (or human) can add a new resource by
 copying an existing service file and changing the types and mappers.
 
 ## Layers
@@ -10,7 +10,9 @@ copying an existing service file and changing the types and mappers.
 | ---- | -------------- |
 | `src/index.ts` | The public surface — re-exports the client, types, and error classes. |
 | `src/client.ts` | `Octonomy` class + `OctonomyConfig`; validates config and wires services. |
-| `src/transport.ts` | `Transport` + `RequestOptions`: builds /api/v1 axios calls, sets headers, maps status → error, and checks the response envelope in `one()` / `many()` / `none()`. |
+| `src/transport.ts` | `Transport` + `RequestOptions`: builds `/api/v1` URLs, sets headers, runs each `fetch` under the client timeout and the caller's `signal`, reads the whole body, maps status → error, and checks the response envelope in `one()` / `many()` / `none()`. |
+| `src/fetch.ts` | `FetchLike` and its request/response types: the structural `fetch` shape the transport calls (the global `fetch` or an injected one). |
+| `src/redact.ts` | The allowlists of platform error names and codes a transport error may copy from an underlying failure; `@internal`. |
 | `src/errors.ts` | `OctonomyError` base; `ApiError` (+ `NotFound`/`Conflict`/`Validation`/`Authentication`/`Forbidden`); `OctonomyConfigError`, `OctonomyTransportError`, `OctonomyMalformedResponseError`; `isApiError`; `ErrorCode`. |
 | `src/pagination.ts` | `Page<T>`, `Pagination`, `ListOptions`, `parsePagination`. |
 | `src/resources/*.ts` | One per resource: the model type, `*Params` input types, mappers, and the `*Service` class. |
@@ -22,18 +24,24 @@ copying an existing service file and changing the types and mappers.
 1. A service method (e.g. `client.tags.create`) maps camelCase params to the snake_case wire body and
    calls `transport.one()`, `many()` or `none()` with `{ method, path, query?, body?, options? }`,
    picked by the endpoint's response shape, plus its `fromApi` mapper.
-2. `Transport` sends through an axios instance configured with `baseURL = baseUrl + "/api/v1"`, the
-   auth/tenant headers, and `validateStatus: () => true` so the SDK owns status handling.
+2. `Transport` builds `baseUrl + "/api/v1/" + path` plus the query string, adds the auth/tenant headers
+   (and `Content-Type: application/json` when there is a body), and calls `fetch`. One
+   `AbortController` per request is fired by the client timeout (default 30 s) or by the caller's
+   `signal`; the timer and the listener are released in `finally`. The timeout covers reading the
+   body, which is read whole and parsed as JSON when it parses.
 3. On a 2xx it checks the envelope and maps it: `one()` passes the object under `data` to `fromApi`,
    `many()` maps each `data` row and the `pagination` object into a `Page`, and `none()` returns
    nothing. A 2xx missing its envelope throws `OctonomyMalformedResponseError` rather than producing a
    zero-valued model. On a non-2xx it throws `ApiError.fromResponse()` (the most specific subclass).
-   axios network errors (no response) become `OctonomyTransportError`. No transport method hands a
+   A request with no usable response becomes `OctonomyTransportError` with `reason` `network`,
+   `timeout` or `aborted`; it copies only an allowlisted error name and code from the failure and never
+   chains it, since the failure can hold the `Authorization` header. No transport method hands a
    service the raw body, so a service cannot skip the envelope check (#49).
 
 ```
-caller ─▶ service.method ─▶ Transport.one/many/none ─▶ axios ─▶ Octonomy /api/v1
+caller ─▶ service.method ─▶ Transport.one/many/none ─▶ fetch ─▶ Octonomy /api/v1
                                   │
+                                  ├─ no response (network/timeout/abort) → throw OctonomyTransportError
                                   ├─ 2xx, envelope ok → data → fromApi (→ Page for many)
                                   ├─ 2xx, no envelope → throw OctonomyMalformedResponseError
                                   └─ !2xx → throw ApiError subclass (statusCode, code, details, requestId)
@@ -53,8 +61,8 @@ caller ─▶ service.method ─▶ Transport.one/many/none ─▶ axios ─▶ 
   `listToQuery` (params → query, stringifying booleans). Timestamps parse to `Date`.
 - **Typed errors:** callers branch with `instanceof` or `isApiError`; the SDK never returns error
   codes. `noUncheckedIndexedAccess` + `unknown`-first parsing keep hydration total.
-- **No hidden behavior:** the client never retries or logs. Retries/proxies are supplied via a custom
-  axios `adapter`.
+- **No hidden behavior:** the client never retries or logs. Logging, tracing, retries and proxies
+  are supplied by injecting a `fetch` (`OctonomyConfig.fetch`).
 
 ## Multi-tenancy
 

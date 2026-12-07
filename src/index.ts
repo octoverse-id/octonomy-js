@@ -1,6 +1,12 @@
 export type { OctonomyConfig } from "./client";
 export { Octonomy } from "./client";
-export type { ApiErrorFields, ErrorCodeValue, MalformedResponseFields } from "./errors";
+export type {
+  ApiErrorFields,
+  ErrorCodeValue,
+  MalformedResponseFields,
+  TransportErrorFields,
+  TransportErrorReason,
+} from "./errors";
 export {
   ApiError,
   AuthenticationError,
@@ -15,6 +21,14 @@ export {
   OctonomyTransportError,
   ValidationError,
 } from "./errors";
+export type {
+  FetchLike,
+  FetchLikeBody,
+  FetchLikeBodyReader,
+  FetchLikeInit,
+  FetchLikeReadResult,
+  FetchLikeResponse,
+} from "./fetch";
 export type { ListOptions, Page, Pagination } from "./pagination";
 export type {
   Tag,
