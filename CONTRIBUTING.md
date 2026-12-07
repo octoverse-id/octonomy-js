@@ -36,7 +36,8 @@ These mirror [AGENTS.md](AGENTS.md):
 - **axios is the only runtime dependency.**
 - One file per resource service (`src/resources/*.ts`), reached from a property on `Octonomy`.
 - Methods take required inputs first, `options?: RequestOptions` last; all return `Promise`.
-- List methods return `Page<T>` parsed from the `{data, pagination}` envelope.
+- Services read a 2xx only through `Transport.one()` / `many()` / `none()`, which check the
+  `{data}` / `{data, pagination}` envelope; list methods return `Page<T>`.
 - Non-2xx responses reject with typed errors extending `ApiError`; never return error codes.
 - Public types are camelCase; per-resource mappers translate to/from the snake_case wire format and
   omit `undefined` keys.
@@ -47,6 +48,8 @@ These mirror [AGENTS.md](AGENTS.md):
 
 - Vitest + a mock axios adapter (`test/helpers.ts` → `makeClient`). Assert request
   method/path/headers/query/body and the decoded response.
+- Replay success responses from the captured server fixtures in `test/fixtures/`; never hand-write a
+  success body.
 - Cover success, the list envelope + camelCase mapping, and error→class mapping.
 
 ## Branches, commits, and PRs

@@ -13,7 +13,9 @@ import {
   ValidationError,
   VERSION,
 } from "../src";
-import { header, makeClient } from "./helpers";
+import { fixture, header, makeClient, replay } from "./helpers";
+
+const tagFound = () => replay(fixture("v1/tags/get"));
 
 describe("config validation", () => {
   const invalid: Array<[string, Partial<OctonomyConfig>]> = [
@@ -41,7 +43,7 @@ describe("config validation", () => {
 
 describe("request headers", () => {
   it("sends auth, tenant, accept, and user-agent headers", async () => {
-    const server = makeClient([{ status: 200, data: { id: "tag_1" } }]);
+    const server = makeClient([tagFound()]);
     await server.client.tags.get("tag_1");
 
     const request = server.requests[0];
@@ -56,13 +58,13 @@ describe("request headers", () => {
   });
 
   it("sends the actor header from config", async () => {
-    const server = makeClient([{ status: 200, data: { id: "tag_1" } }], { actorId: "svc-config" });
+    const server = makeClient([tagFound()], { actorId: "svc-config" });
     await server.client.tags.get("tag_1");
     expect(header(server.requests[0]!, "X-Actor-ID")).toBe("svc-config");
   });
 
   it("lets a per-call actor override the config", async () => {
-    const server = makeClient([{ status: 200, data: { id: "tag_1" } }], { actorId: "svc-config" });
+    const server = makeClient([tagFound()], { actorId: "svc-config" });
     await server.client.tags.get("tag_1", { actorId: "svc-call" });
     expect(header(server.requests[0]!, "X-Actor-ID")).toBe("svc-call");
   });

@@ -45,10 +45,16 @@ serialize to `"true"`/`"false"`.
 
 ## Responses
 
-- **Single resource:** the model object (e.g. `Tag`), camelCase, timestamps as `Date`.
+- **Single resource:** the model object (e.g. `Tag`) unwrapped from the server's `{data: {...}}`,
+  camelCase, timestamps as `Date`.
 - **List:** `Page<T>` = `{ data: T[]; pagination: { limit, offset, count, next, previous } }`.
 - **Delete:** resolves to `void` (deactivation on the server).
 - **Errors:** `{ error: { code, message, details, request_id } }` → a typed `ApiError` subclass.
+- **Malformed 2xx:** a success response missing its `{data}` / `{data, pagination}` envelope throws
+  `OctonomyMalformedResponseError` (`statusCode`, `requestId` from the `X-Request-ID` header) instead
+  of returning an empty model or page. It is not an `ApiError`: the server reported success, but the
+  body breaks the contract, usually because `baseUrl` points somewhere other than the API or the
+  server runs a release this SDK does not support.
 
 ## Error codes → classes
 

@@ -7,7 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `create()`, `get()` and `update()` on `client.tags` and `client.vocabularies` returned a zero-valued
+  model (every string `""`, `createdAt` at 1970-01-01) against a real server. The server wraps each
+  single resource in `{"data": {...}}` and the SDK mapped the wrapper itself. They now return the
+  resource under `data`. ([#49](https://github.com/octoverse-id/octonomy-js/issues/49))
+
+### Added
+- `OctonomyMalformedResponseError` (with `statusCode` and `requestId`), thrown when a 2xx response is
+  missing the envelope its endpoint guarantees, instead of returning an empty model or page.
+
 ### Changed
+- **Breaking:** a list method that receives a 2xx without a well-formed `{data, pagination}` envelope
+  now throws `OctonomyMalformedResponseError`. It used to resolve to an empty `Page`.
 - **Breaking:** the minimum supported Node version is now 20 (`engines.node: ">=20"`). Node 18
   reached end-of-life in April 2025 and the test runner no longer starts on it. The CI matrix now
   covers Node 20, 22, and 24, and the bundle targets `node20`.
