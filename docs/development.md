@@ -5,12 +5,17 @@
 ```bash
 git clone https://github.com/octoverse-id/octonomy-js.git
 cd octonomy-js
-npm install
+npm ci --ignore-scripts   # or: make install
 npm test
 ```
 
-Requires Node 18+. axios is the only runtime dependency; dev tools (TypeScript, tsup, Vitest, Biome)
-install with `npm install`.
+Requires Node 20+. axios is the only runtime dependency; dev tools (TypeScript, tsup, Vitest, Biome)
+install with `npm ci --ignore-scripts`.
+
+Install with `--ignore-scripts`, as CI does: no dependency's `preinstall`, `install` or `postinstall`
+script runs on your machine. The SDK's own toolchain needs none of them (the esbuild and Biome binaries
+arrive as optional platform packages). Use `npm ci`, not `npm install`, so the lockfile is installed as
+committed.
 
 ## Quality gates
 
