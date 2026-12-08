@@ -52,7 +52,9 @@ stays a faithful, ergonomic client.
 - Every request goes through `Transport`, which owns the timeout (default 30 s, covering the body),
   the caller's `signal` and the redaction rule: an `OctonomyTransportError` never chains the
   underlying error, which can hold the `Authorization` header, and copies only an allowlisted error
-  name and code (`src/redact.ts`). Listeners and timers are released in `finally`.
+  name and code (`src/redact.ts`). Listeners and timers are released in `finally`. It never follows
+  a redirect, reads a 2xx body up to 16 MiB and any other body up to 64 KiB, and cancels every body
+  it does not read to its end; the deadline settles the call even if `fetch` ignores `signal`.
 - Non-2xx responses reject with a typed error extending `ApiError` (`NotFoundError`, `ConflictError`,
   `ValidationError`, `AuthenticationError`, `ForbiddenError`, `FeatureDisabledError`,
   `UnsupportedApiVersionError`, `AmbiguousResolutionError`); callers use `instanceof` or

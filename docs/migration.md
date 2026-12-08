@@ -29,8 +29,17 @@ shows how to inject undici's `fetch` with a `ProxyAgent`.
 
 ## `OctonomyTransportError` no longer has `cause`
 
-It carries `reason` (`network`, `timeout` or `aborted`) and `causeCode` (such as `ECONNREFUSED`)
-instead, because the underlying error could hold the `Authorization` header.
+It carries `reason` (`network`, `timeout`, `aborted`, `redirect` or `fetch_threw`) and `causeCode`
+(such as `ECONNREFUSED`) instead, because the underlying error could hold the `Authorization` header.
+
+## Redirects are refused, and `delete()` needs a 204
+
+0.1.0 followed redirects. 1.0.0 rejects a 3xx with `OctonomyTransportError` reason `redirect`, whose
+message names the target's origin: once the Octonomy operator confirms that origin is the server,
+set `baseUrl` to it. `delete()` resolved on any 2xx; it now needs 204 No
+Content and rejects another 2xx with `OctonomyMalformedResponseError` reason
+`unexpected_delete_response`, since a 200 from a proxy or a web host does not mean the tag was
+deactivated.
 
 ## Error messages are the SDK's; the server's text is `serverMessage`
 

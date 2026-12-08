@@ -15,7 +15,7 @@ file and changing the types, the operation entries and the mapper.
 | `src/operation.ts` | The operation table's building blocks (`operation()`, `query()`/`body()` fields, the `one()`/`many()`/`none()` readers) and `Caller`, which checks a call against its entry, builds the request and hands it to `Transport`; `@internal`. |
 | `src/operations.ts` | `OPERATIONS`: every service's entries in one list, read by the docs and coverage tests; `@internal`. |
 | `src/guards.ts` | The pre-send checks (header values, namespaces, path segments, `baseUrl`, JSON bodies), each describing a defect without echoing the value; `@internal`. |
-| `src/transport.ts` | `Transport`: builds `/api/{apiVersion}` URLs, sets headers, runs each `fetch` under the client timeout and the caller's `signal`, reads the whole body, maps status → error, and checks the response envelope in `one()` / `many()` / `none()`. |
+| `src/transport.ts` | `Transport`: builds `/api/{apiVersion}` URLs, sets headers, runs each `fetch` and body read under one deadline (the client timeout or the caller's `signal`), refuses redirects, reads the body up to its cap and cancels any body it does not finish, maps status → error, and checks the success status and the response envelope in `one()` / `many()` / `none()`. |
 | `src/fetch.ts` | `FetchLike` and its request/response types: the structural `fetch` shape the transport calls (the global `fetch` or an injected one). |
 | `src/redact.ts` | The allowlists of platform error names and codes a transport error may copy from an underlying failure, and the token scrub every retained error string passes through; `@internal`. |
 | `src/errors.ts` | `OctonomyError` base (brand-checked `instanceof`); `ApiError` and its subclasses; `OctonomyConfigError`, `OctonomyUsageError`, `OctonomyTransportError`, `OctonomyMalformedResponseError`, `OctonomyWalkInterruptedError`; `RequestContext`; `isApiError`; `ErrorCode`. |
@@ -36,27 +36,38 @@ file and changing the types, the operation entries and the mapper.
    `transport.one()`, `many()` or `none()`, picked by the endpoint's response shape, with its
    `fromApi` mapper.
 2. `Transport` builds `baseUrl + "/api/" + apiVersion + "/" + path` plus the query string, adds the
-   auth/tenant headers (and `Content-Type: application/json` when there is a body), and calls `fetch`. One
-   `AbortController` per request is fired by the client timeout (default 30 s) or by the caller's
-   `signal`; the timer and the listener are released in `finally`. The timeout covers reading the
-   body, which is read whole and parsed as JSON when it parses.
-3. On a 2xx it checks the envelope and maps it: `one()` passes the object under `data` to `fromApi`,
-   `many()` maps each `data` row and the `pagination` object into a `Page`, and `none()` returns
-   nothing. A 2xx missing its envelope throws `OctonomyMalformedResponseError` rather than producing a
-   zero-valued model. On a non-2xx it throws `ApiError.fromResponse()` (the most specific subclass).
-   A request with no usable response becomes `OctonomyTransportError` with `reason` `network`,
-   `timeout` or `aborted`; it copies only an allowlisted error name and code from the failure and never
-   chains it, since the failure can hold the `Authorization` header. No transport method hands a
-   service the raw body, so a service cannot skip the envelope check (#49).
+   auth/tenant headers (and `Content-Type: application/json` when there is a body), and calls `fetch`
+   with `redirect: "manual"`. The fetch and the body read run as one task, raced against a deadline
+   that the client timeout (default 30 s) or the caller's `signal` settles, so the call settles on time
+   even when an injected `fetch` ignores `signal`. At the deadline the `AbortController` fires and the
+   body reader is cancelled without waiting; a response that arrives later has its body cancelled, and
+   a late rejection is swallowed. The timer and the listener are released in `finally`.
+3. A 3xx throws `OctonomyTransportError` reason `redirect`, naming only the `Location`'s origin. The
+   body is read up to 16 MiB for a 2xx (`response_too_large` beyond it) and 64 KiB for anything else
+   (beyond it the error is mapped by status alone), and parsed as JSON when it parses. Every body not
+   read to its end is cancelled in `finally`, so none holds a pooled connection. Memory grows with
+   the requests in flight: each buffers at most one cap of body bytes, and decoding and parsing them
+   briefly takes a few times more (one 16 MiB read peaked near 100 MiB of RSS; 100 concurrent ones
+   near 1 GiB).
+4. On a 2xx it checks the status against the operation's success list (`unexpected_status`
+   otherwise; `none()` accepts only 204) and the envelope, and maps it: `one()` passes the object
+   under `data` to `fromApi`, `many()` maps each `data` row and the `pagination` object into a
+   `Page`, and `none()` returns nothing. A 2xx missing its envelope throws
+   `OctonomyMalformedResponseError` rather than producing a zero-valued model. On a non-2xx it throws
+   the `ApiError` subclass the code table in `src/error-table.ts` names. A request with no usable
+   response becomes `OctonomyTransportError` with `reason` `network`, `timeout`, `aborted`,
+   `redirect` or `fetch_threw`; it copies only an allowlisted error name and code from the failure
+   and never chains it, since the failure can hold the `Authorization` header. No transport method
+   hands a service the raw body, so a service cannot skip the envelope check (#49).
 
 ```
 caller ─▶ service.method ─▶ Caller.call ─▶ Transport.one/many/none ─▶ fetch ─▶ Octonomy /api/v2
                               │                    │
                               └─ defect → throw OctonomyUsageError (nothing sent)
                                                    │
-                                                   ├─ no response (network/timeout/abort) → throw OctonomyTransportError
+                                                   ├─ no response (network/timeout/abort), 3xx → throw OctonomyTransportError
                                                    ├─ 2xx, envelope ok → data → fromApi (→ Page for many)
-                                                   ├─ 2xx, no envelope → throw OctonomyMalformedResponseError
+                                                   ├─ 2xx, no envelope, over 16 MiB, wrong status → throw OctonomyMalformedResponseError
                                                    └─ !2xx → throw ApiError subclass (statusCode, code, details, requestId)
 ```
 

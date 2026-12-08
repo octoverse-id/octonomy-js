@@ -299,7 +299,8 @@ describe("the token scrub", () => {
   });
 
   it("bounds a wide details at 10,000 values", async () => {
-    const wide = Array.from({ length: 50_000 }, (_unused, i) => i);
+    // 12,000 zeros fit under the 64 KiB error-body cap.
+    const wide = Array.from({ length: 12_000 }, () => 0);
     const server = makeClient([
       { status: 400, data: envelope("validation_error", { details: { wide } }) },
     ]);

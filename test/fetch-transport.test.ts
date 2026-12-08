@@ -299,16 +299,39 @@ describe("transport-error redaction", () => {
     }
   });
 
-  it("reports an unrecognized name or code as other", async () => {
+  it("reports an unrecognized code as other", async () => {
     const fetch: FetchLike = async () => {
-      throw Object.assign(new Error("boom"), { name: token, code: "SOMETHING_ODD" });
+      throw Object.assign(new TypeError("fetch failed"), { code: "SOMETHING_ODD" });
     };
     const client = new Octonomy({ ...base, token, fetch });
 
     const error = await transportError(client.tags.get("tag_1"));
 
+    expect(error.reason).toBe("network");
     expect(error.causeCode).toBe("other");
-    expect(error.message).toContain("(other, other)");
+    expect(error.message).toContain("(TypeError, other)");
+    for (const text of rendered(error)) {
+      expect(text).not.toContain(token);
+    }
+  });
+
+  it("reports what an injected fetch threw as fetch_threw, with an unrecognized name as other", async () => {
+    const fetch: FetchLike = async () => {
+      throw Object.assign(new Error(`boom ${token}`), { name: token, code: "SOMETHING_ODD" });
+    };
+    const client = new Octonomy({ ...base, token, fetch });
+
+    const error = await transportError(client.tags.get("tag_1"));
+
+    expect(error.reason).toBe("fetch_threw");
+    expect(error.causeCode).toBeNull();
+    expect(error.message).toContain(
+      "the injected fetch threw other instead of returning a response",
+    );
+    expect(error.fix).toContain("config.fetch");
+    expect(error.trace.length).toBeGreaterThan(0);
+    expect(error.trace.length).toBeLessThanOrEqual(5);
+    expect(error.trace.join("\n")).not.toContain("boom");
     for (const text of rendered(error)) {
       expect(text).not.toContain(token);
     }
@@ -337,8 +360,9 @@ describe("transport-error redaction", () => {
 
     const error = await transportError(client.tags.get("tag_1"));
 
-    expect(error.reason).toBe("network");
+    expect(error.reason).toBe("fetch_threw");
     expect(error.causeCode).toBeNull();
+    expect(error.trace).toEqual([]);
     for (const text of rendered(error)) {
       expect(text).not.toContain(token);
     }

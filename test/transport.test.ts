@@ -87,6 +87,27 @@ describe("single-resource responses (Transport.one)", () => {
   });
 });
 
+describe("success statuses", () => {
+  it("rejects a 2xx the operation never answers with", async () => {
+    const server = makeClient([
+      { status: 202, data: fixture("v1/tags/get").response.body },
+      { status: 200, data: fixture("v1/tags/get").response.body },
+    ]);
+
+    const read = await rejection(server.client.tags.get("tag_1"));
+    const created = await rejection(
+      server.client.tags.create({ name: "N", slug: "n", type: "label" }),
+    );
+
+    expect(read.reason).toBe("unexpected_status");
+    expect(read.message).toContain("this operation answers 200");
+    expect(read.sideEffects).toBe("none");
+    expect(created.reason).toBe("unexpected_status");
+    expect(created.message).toContain("this operation answers 201");
+    expect(created.sideEffects).toBe("unknown");
+  });
+});
+
 describe("list responses (Transport.many)", () => {
   const malformed: Array<[string, unknown, string]> = [
     ["an empty object", {}, 'expected a JSON array under "data"'],
@@ -120,8 +141,21 @@ describe("no-content responses (Transport.none)", () => {
     await expect(server.client.tags.delete("tag_1")).resolves.toBeUndefined();
   });
 
-  it("ignores a body on a 2xx", async () => {
-    const server = makeClient([{ status: 200, data: fixture("v1/tags/get").response.body }]);
-    await expect(server.client.vocabularies.delete("voc_1")).resolves.toBeUndefined();
+  // An HTML 200 from a proxy or an SPA host must not pass as a delete (DX-8, ENG-3).
+  it.each([
+    [200, fixture("v1/tags/get").response.body],
+    [200, "<html>ok</html>"],
+    [200, ""],
+    [202, ""],
+  ])("rejects a %i instead of 204", async (status, data) => {
+    const server = makeClient([{ status, data }]);
+
+    const error = await rejection(server.client.vocabularies.delete("voc_1"));
+
+    expect(error.reason).toBe("unexpected_delete_response");
+    expect(error.statusCode).toBe(status);
+    expect(error.sideEffects).toBe("unknown");
+    expect(error.retryable).toBe(false);
+    expect(error.message).toContain('run vocabularies.get("voc_1") to check before retrying.');
   });
 });

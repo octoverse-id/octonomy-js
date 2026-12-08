@@ -161,14 +161,17 @@ rejects with `OctonomyUsageError` before anything is sent. Both carry a `reason`
 neither shows your token.
 
 A request that gets no usable response rejects with `OctonomyTransportError`. Its `reason` is
-`network` (with the platform error code, such as `ECONNREFUSED`, in `causeCode`), `timeout` or
-`aborted`. It never carries the underlying error, which can hold your token. Check `sideEffects`
-before retrying a write: a timeout leaves it `"unknown"`.
+`network` (with the platform error code, such as `ECONNREFUSED`, in `causeCode`), `timeout`,
+`aborted`, `redirect` (the SDK never follows one; the message names only the target's origin) or
+`fetch_threw` (an injected `fetch` threw something other than a network error). It never carries the
+underlying error, which can hold your token. Check `sideEffects` before retrying a write: a timeout
+leaves it `"unknown"`.
 
-A 2xx response the SDK cannot use (not JSON, or missing the `{data}` / `{data, pagination}` envelope
-its endpoint guarantees) rejects with `OctonomyMalformedResponseError` instead of returning an empty
-model. It usually means `baseUrl` is not the Octonomy API, or the server runs a release this SDK does
-not support.
+A 2xx response the SDK cannot use (not JSON, missing the `{data}` / `{data, pagination}` envelope
+its endpoint guarantees, larger than 16 MiB, or a status the operation does not answer, such as a 200
+to a delete) rejects with `OctonomyMalformedResponseError` instead of returning an empty model. It
+usually means `baseUrl` is not the Octonomy API, or the server runs a release this SDK does not
+support.
 
 `instanceof` holds even when an app loads both the ESM and the CommonJS build of the SDK.
 
