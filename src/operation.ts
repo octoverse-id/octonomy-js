@@ -13,6 +13,7 @@
  * @internal
  */
 
+import { refusalDocsUrl } from "./error-table";
 import { OctonomyUsageError, type UsageErrorReason } from "./errors";
 import {
   encodeJson,
@@ -88,8 +89,18 @@ export interface Operation<R> {
   readonly paramsRequired: boolean;
   /** The statuses that count as success. */
   readonly success: readonly number[];
-  /** True when sending the same request twice has the effect of sending it once. */
+  /**
+   * True when resending the request unchanged is safe: reads only, for now. A
+   * PATCH or DELETE is not, since a write between two attempts would be
+   * overwritten or hidden.
+   */
   readonly idempotent: boolean;
+  /**
+   * For a write, the call that shows whether it was applied, with `{segment}`
+   * placeholders (e.g. `tags.get({id})`); null for a read. Error messages name
+   * it when a write's side effects are unknown.
+   */
+  readonly reread: string | null;
   readonly read: Reader<R>;
 }
 
@@ -103,6 +114,7 @@ export function operation<P, R>(spec: {
   paramsRequired?: boolean;
   success: readonly number[];
   idempotent: boolean;
+  reread: string | null;
   read: Reader<R>;
 }): Operation<R> {
   return {
@@ -114,6 +126,7 @@ export function operation<P, R>(spec: {
     paramsRequired: spec.paramsRequired ?? false,
     success: spec.success,
     idempotent: spec.idempotent,
+    reread: spec.reread,
     read: spec.read,
   };
 }
@@ -139,7 +152,10 @@ function usage(
   problem: string,
   fix: string,
 ): OctonomyUsageError {
-  return new OctonomyUsageError(problem, { reason, operation: op.name, fix });
+  return new OctonomyUsageError(
+    `[${reason}] ${op.name}: ${problem} Nothing was sent. Fix: ${fix}`,
+    { reason, operation: op.name, fix, docsUrl: refusalDocsUrl("usage", reason) },
+  );
 }
 
 function listKeys(keys: Iterable<string>): string {
@@ -201,6 +217,9 @@ export class Caller {
       operation: op.name,
       method: op.method,
       path,
+      idempotent: op.idempotent,
+      success: op.success,
+      reread: rereadFor(op, args),
       label: `${op.method} /api/${this.#apiVersion}/${path}`,
       query: {},
       body: undefined,
@@ -411,6 +430,18 @@ export class Caller {
     request.headers["X-Namespace-Type"] = type;
     request.headers["X-Namespace-ID"] = id;
   }
+}
+
+/** The operation's re-read call with its path segments filled in, e.g. `tags.get("tag_1")`. */
+function rereadFor(op: Operation<unknown>, args: readonly unknown[]): string | null {
+  if (op.reread === null) {
+    return null;
+  }
+  return op.reread.replace(/\{(\w+)\}/g, (placeholder, name: string) => {
+    const index = op.segments.indexOf(name);
+    const value = index === -1 ? undefined : args[index];
+    return typeof value === "string" ? JSON.stringify(value) : placeholder;
+  });
 }
 
 /** Encode a request body, refusing what JSON cannot represent. */

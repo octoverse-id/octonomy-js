@@ -119,3 +119,144 @@ export function causeNameOf(error: unknown): string | null {
   }
   return KNOWN_NAMES.has(name) ? name : "other";
 }
+
+/** What replaces the token in a retained string. */
+const REDACTED = "[redacted]";
+
+/**
+ * The text with every occurrence of the token (bare, and as `Bearer <token>`)
+ * replaced. Every string an SDK error keeps passes through it, its `code`
+ * included, so a token that also occurs in ordinary text (a test token such
+ * as `"t"`) redacts that text too; service tokens are long random strings.
+ */
+export function scrubText(text: string, token: string): string {
+  if (token === "" || !text.includes(token)) {
+    return text;
+  }
+  return text.split(`Bearer ${token}`).join(REDACTED).split(token).join(REDACTED);
+}
+
+/** What replaces content past the scrub's depth or size bound. */
+const TRUNCATED = "[truncated]";
+/** How deep `details` is copied; deeper content becomes "[truncated]". */
+const MAX_DEPTH = 32;
+/** How many values of `details` are copied; the rest become "[truncated]". */
+const MAX_NODES = 10_000;
+
+/**
+ * A copy of a server `details` object with the token removed from every key
+ * and string value. It stops at depth 32 and 10,000 values, beyond which the
+ * content becomes "[truncated]", so a hostile or runaway body cannot exhaust
+ * the stack, and it never throws.
+ */
+export function scrubDetails(
+  details: Record<string, unknown>,
+  token: string,
+): Record<string, unknown> {
+  let nodes = 0;
+  const copy = (value: unknown, depth: number): unknown => {
+    nodes++;
+    if (depth > MAX_DEPTH || nodes > MAX_NODES) {
+      return TRUNCATED;
+    }
+    if (typeof value === "string") {
+      return scrubText(value, token);
+    }
+    if (Array.isArray(value)) {
+      const out: unknown[] = [];
+      for (const item of value) {
+        if (nodes >= MAX_NODES) {
+          out.push(TRUNCATED);
+          break;
+        }
+        out.push(copy(item, depth + 1));
+      }
+      return out;
+    }
+    if (typeof value === "object" && value !== null) {
+      const out: Record<string, unknown> = {};
+      for (const [key, item] of Object.entries(value)) {
+        if (nodes >= MAX_NODES) {
+          define(out, TRUNCATED, TRUNCATED);
+          break;
+        }
+        define(out, scrubText(key, token), copy(item, depth + 1));
+      }
+      return out;
+    }
+    return value;
+  };
+  try {
+    const result = copy(details, 0);
+    return typeof result === "object" && result !== null && !Array.isArray(result)
+      ? (result as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Set an own data property; a JSON key such as `__proto__` stays a plain key. */
+function define(target: Record<string, unknown>, key: string, value: unknown): void {
+  Object.defineProperty(target, key, {
+    value,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  });
+}
+
+/** How many stack frames a `fetch_threw` error keeps. */
+const MAX_FRAMES = 5;
+/** The longest frame location kept. */
+const MAX_FRAME_LENGTH = 200;
+
+/**
+ * Up to five stack-frame locations of a thrown value (`file:line:column`, or
+ * `fn (file:line:column)`), without its message, so a failing `fetch` wrapper
+ * can be found without copying what the error says.
+ */
+export function traceOf(error: unknown): string[] {
+  const stack = readProperty(error, "stack");
+  if (typeof stack !== "string") {
+    return [];
+  }
+  const frames: string[] = [];
+  for (const line of stack.split("\n")) {
+    const match = /^\s+at (.+)$/.exec(line);
+    if (match?.[1] === undefined) {
+      continue;
+    }
+    frames.push(match[1].slice(0, MAX_FRAME_LENGTH));
+    if (frames.length === MAX_FRAMES) {
+      break;
+    }
+  }
+  return frames;
+}
+
+/**
+ * Codes that prove a request never reached the server: the connection was
+ * refused, the name did not resolve, the connect timed out, or TLS failed
+ * before the request was written.
+ */
+const PRE_DISPATCH_CODES = new Set([
+  "ECONNREFUSED",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "UND_ERR_CONNECT_TIMEOUT",
+  ...VERIFY_CODES,
+]);
+
+const TLS_FAMILIES = /^(?:CERT_[A-Z_]{1,40}|ERR_TLS_[A-Z_]{1,40})$/;
+
+/** True for a cause code that proves the request was never dispatched. */
+export function isPreDispatchCode(code: string | null): boolean {
+  return code !== null && (PRE_DISPATCH_CODES.has(code) || TLS_FAMILIES.test(code));
+}
+
+/** The raw `name` of a thrown value, or null; for classification only, never retained. */
+export function rawNameOf(error: unknown): string | null {
+  const name = readProperty(error, "name");
+  return typeof name === "string" ? name : null;
+}

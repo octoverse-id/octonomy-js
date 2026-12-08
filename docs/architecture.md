@@ -17,8 +17,9 @@ file and changing the types, the operation entries and the mapper.
 | `src/guards.ts` | The pre-send checks (header values, namespaces, path segments, `baseUrl`, JSON bodies), each describing a defect without echoing the value; `@internal`. |
 | `src/transport.ts` | `Transport`: builds `/api/{apiVersion}` URLs, sets headers, runs each `fetch` under the client timeout and the caller's `signal`, reads the whole body, maps status → error, and checks the response envelope in `one()` / `many()` / `none()`. |
 | `src/fetch.ts` | `FetchLike` and its request/response types: the structural `fetch` shape the transport calls (the global `fetch` or an injected one). |
-| `src/redact.ts` | The allowlists of platform error names and codes a transport error may copy from an underlying failure; `@internal`. |
-| `src/errors.ts` | `OctonomyError` base; `ApiError` (+ `NotFound`/`Conflict`/`Validation`/`Authentication`/`Forbidden`); `OctonomyConfigError`, `OctonomyUsageError`, `OctonomyTransportError`, `OctonomyMalformedResponseError`; `isApiError`; `ErrorCode`. |
+| `src/redact.ts` | The allowlists of platform error names and codes a transport error may copy from an underlying failure, and the token scrub every retained error string passes through; `@internal`. |
+| `src/errors.ts` | `OctonomyError` base (brand-checked `instanceof`); `ApiError` and its subclasses; `OctonomyConfigError`, `OctonomyUsageError`, `OctonomyTransportError`, `OctonomyMalformedResponseError`, `OctonomyWalkInterruptedError`; `RequestContext`; `isApiError`; `ErrorCode`. |
+| `src/error-table.ts` | The code table (class, Fix, retry policy, docs anchor per server code and SDK reason) and the builders that turn a failed request into its error; `docs/errors.md` is rendered from it; `@internal`. |
 | `src/pagination.ts` | `Page<T>`, `Pagination`, `ListOptions`, `parsePagination`. |
 | `src/resources/*.ts` | One per resource: the model type, `*Params` input types, the `fromApi` mapper, the operation entries, and the `*Service` class. |
 | `src/internal.ts` | Defensive JSON readers (`stringOr`, `nullableString`, `parseDate`, …); `@internal`. |

@@ -100,6 +100,7 @@ export const VOCABULARY_OPERATIONS = {
     paramsRequired: true,
     success: [201],
     idempotent: false,
+    reread: "vocabularies.list({ slug })",
     read: one(fromApi),
   }),
   get: operation<VocabularyGetParams, Vocabulary>({
@@ -110,6 +111,7 @@ export const VOCABULARY_OPERATIONS = {
     fields: { applicationId: query("application_id"), includeGlobal: query("include_global") },
     success: [200],
     idempotent: true,
+    reread: null,
     read: one(fromApi),
   }),
   list: operation<VocabularyListParams, Page<Vocabulary>>({
@@ -128,6 +130,7 @@ export const VOCABULARY_OPERATIONS = {
     },
     success: [200],
     idempotent: true,
+    reread: null,
     read: many(fromApi),
   }),
   update: operation<VocabularyUpdateParams, Vocabulary>({
@@ -138,7 +141,8 @@ export const VOCABULARY_OPERATIONS = {
     fields: WRITE_FIELDS,
     paramsRequired: true,
     success: [200],
-    idempotent: true,
+    idempotent: false,
+    reread: "vocabularies.get({id})",
     read: one(fromApi),
   }),
   delete: operation<VocabularyDeleteParams, void>({
@@ -148,7 +152,8 @@ export const VOCABULARY_OPERATIONS = {
     segments: ["id"],
     fields: { applicationId: query("application_id") },
     success: [204],
-    idempotent: true,
+    idempotent: false,
+    reread: "vocabularies.get({id})",
     read: none,
   }),
 };

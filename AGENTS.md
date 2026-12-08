@@ -54,8 +54,15 @@ stays a faithful, ergonomic client.
   underlying error, which can hold the `Authorization` header, and copies only an allowlisted error
   name and code (`src/redact.ts`). Listeners and timers are released in `finally`.
 - Non-2xx responses reject with a typed error extending `ApiError` (`NotFoundError`, `ConflictError`,
-  `ValidationError`, `AuthenticationError`, `ForbiddenError`); callers use `instanceof` or `isApiError`.
-  The SDK never returns error codes.
+  `ValidationError`, `AuthenticationError`, `ForbiddenError`, `FeatureDisabledError`,
+  `UnsupportedApiVersionError`, `AmbiguousResolutionError`); callers use `instanceof` or
+  `isApiError(error, code?)`. The SDK never returns error codes.
+- Every error is built from the code table in `src/error-table.ts`, which gives each server code and
+  SDK reason its class, Fix, retry policy and `docs/errors.md` anchor. A new code or reason is a new
+  table row; re-render `docs/errors.md` with `npx vitest run test/errors.test.ts -u`. Errors from a
+  request carry `context`, `sideEffects` and `retryable`; every retained string passes through the
+  token scrub in `src/redact.ts`. Error classes carry a `Symbol.for` brand (set with `mark`/`own` in
+  `src/errors.ts`), so a new class needs both.
 - Public types are **camelCase**. Inputs reach the snake_case wire format through the operation
   entry's `fields`, which skip `undefined` keys so PATCH sends only what's set; each resource's
   `fromApi` maps responses back. Response timestamps are parsed to `Date`.

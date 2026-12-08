@@ -20,20 +20,26 @@ async function rejection(promise: Promise<unknown>): Promise<OctonomyMalformedRe
 }
 
 describe("single-resource responses (Transport.one)", () => {
-  const malformed: Array<[string, unknown]> = [
+  const envelope = 'expected a non-empty JSON object under "data"';
+  const malformed: Array<[string, unknown, string, string]> = [
     // The bare resource: the shape the pre-#49 tests mocked, which the server never sends.
-    ["the bare resource", { id: "tag_1", name: "Featured", slug: "featured" }],
-    ["an empty object", {}],
-    ["null data", { data: null }],
-    ["empty-object data", { data: {} }],
-    ["array data", { data: [{ id: "tag_1" }] }],
-    ["string data", { data: "tag_1" }],
-    ["a top-level array", [{ id: "tag_1" }]],
-    ["non-JSON text", "OK"],
-    ["an empty body", ""],
+    [
+      "the bare resource",
+      { id: "tag_1", name: "Featured", slug: "featured" },
+      "envelope",
+      envelope,
+    ],
+    ["an empty object", {}, "envelope", envelope],
+    ["null data", { data: null }, "envelope", envelope],
+    ["empty-object data", { data: {} }, "envelope", envelope],
+    ["array data", { data: [{ id: "tag_1" }] }, "envelope", envelope],
+    ["string data", { data: "tag_1" }, "envelope", envelope],
+    ["a top-level array", [{ id: "tag_1" }], "envelope", envelope],
+    ["non-JSON text", "OK", "not_json", "the body is not JSON"],
+    ["an empty body", "", "not_json", "the body is not JSON"],
   ];
 
-  it.each(malformed)("rejects %s", async (_label, body) => {
+  it.each(malformed)("rejects %s", async (_label, body, reason, problem) => {
     const server = makeClient([
       { status: 200, data: body, headers: { "X-Request-ID": requestId } },
     ]);
@@ -45,8 +51,12 @@ describe("single-resource responses (Transport.one)", () => {
     expect(error.name).toBe("OctonomyMalformedResponseError");
     expect(error.statusCode).toBe(200);
     expect(error.requestId).toBe(requestId);
-    expect(error.message).toContain("GET /api/v1/tags/tag_1 (HTTP 200)");
-    expect(error.message).toContain('expected a non-empty JSON object under "data"');
+    expect(error.reason).toBe(reason);
+    expect(error.sideEffects).toBe("none");
+    expect(error.retryable).toBe(false);
+    expect(error.message).toContain(`[${reason}] GET /api/v1/tags/tag_1: HTTP 200: ${problem}.`);
+    expect(error.message).toContain("Nothing changed on the server.");
+    expect(error.docsUrl).toMatch(new RegExp(`/docs/errors\\.md#response-${reason}$`));
   });
 
   it("applies to create and update as well as get", async () => {
@@ -58,8 +68,16 @@ describe("single-resource responses (Transport.one)", () => {
     );
     const updated = await rejection(server.client.vocabularies.update("voc_1", { name: "L" }));
 
-    expect(created.message).toContain("POST /api/v1/vocabularies (HTTP 201)");
-    expect(updated.message).toContain("PATCH /api/v1/vocabularies/voc_1 (HTTP 200)");
+    expect(created.message).toContain("[envelope] POST /api/v1/vocabularies: HTTP 201:");
+    expect(created.message).toContain(
+      "The write may have been applied: run vocabularies.list({ slug }) to check before retrying.",
+    );
+    expect(updated.message).toContain("[envelope] PATCH /api/v1/vocabularies/voc_1: HTTP 200:");
+    expect(updated.message).toContain('run vocabularies.get("voc_1") to check before retrying.');
+    for (const error of [created, updated]) {
+      expect(error.sideEffects).toBe("unknown");
+      expect(error.retryable).toBe(false);
+    }
   });
 
   it("reports a null requestId when the server sent no X-Request-ID", async () => {
@@ -74,7 +92,7 @@ describe("list responses (Transport.many)", () => {
     ["an empty object", {}, 'expected a JSON array under "data"'],
     ["a top-level array", [], 'expected a JSON array under "data"'],
     ["object data", { data: {}, pagination: page }, 'expected a JSON array under "data"'],
-    ["non-JSON text", "OK", 'expected a JSON array under "data"'],
+    ["non-JSON text", "OK", "the body is not JSON"],
     ["an empty-object row", { data: [{}], pagination: page }, "non-empty JSON object"],
     ["a null row", { data: [null], pagination: page }, "non-empty JSON object"],
     ["a scalar row", { data: ["tag_1"], pagination: page }, "non-empty JSON object"],
@@ -91,7 +109,7 @@ describe("list responses (Transport.many)", () => {
 
     expect(error.statusCode).toBe(200);
     expect(error.requestId).toBe(requestId);
-    expect(error.message).toContain("GET /api/v1/tags (HTTP 200)");
+    expect(error.message).toContain("GET /api/v1/tags: HTTP 200: ");
     expect(error.message).toContain(problem);
   });
 });

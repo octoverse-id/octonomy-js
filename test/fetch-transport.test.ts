@@ -147,7 +147,9 @@ describe("timeout", () => {
     expect(error).toBeInstanceOf(OctonomyTransportError);
     expect(error.reason).toBe("timeout");
     expect(error.causeCode).toBeNull();
-    expect(error.message).toContain("GET /api/v2/tags/tag_1 timed out after 30000 ms");
+    expect(error.message).toContain(
+      "[timeout] GET /api/v2/tags/tag_1: no complete response within the 30000 ms timeout.",
+    );
   });
 
   it("uses the configured timeout", async () => {
@@ -161,7 +163,9 @@ describe("timeout", () => {
 
     const error = (await call.result) as OctonomyTransportError;
     expect(error.reason).toBe("timeout");
-    expect(error.message).toContain("GET /api/v2/tags timed out after 250 ms");
+    expect(error.message).toContain(
+      "[timeout] GET /api/v2/tags: no complete response within the 250 ms",
+    );
   });
 
   it("is disabled by 0", async () => {
@@ -211,7 +215,10 @@ describe("caller signal", () => {
     );
 
     expect(error.reason).toBe("aborted");
-    expect(error.message).toContain("GET /api/v2/tags/tag_1 was aborted");
+    expect(error.message).toContain(
+      "[aborted] GET /api/v2/tags/tag_1: the caller's signal aborted the request.",
+    );
+    expect(error.sideEffects).toBe("none");
     expect(fake.requests).toHaveLength(0);
   });
 
@@ -283,8 +290,10 @@ describe("transport-error redaction", () => {
     expect(error.reason).toBe("network");
     expect(error.causeCode).toBe("ECONNRESET");
     expect(error.cause).toBeUndefined();
-    expect(error.message).toContain("GET /api/v2/tags/tag_1 failed before a response arrived");
-    expect(error.message).toContain("(TypeError, ECONNRESET)");
+    expect(error.message).toContain(
+      "[network] GET /api/v2/tags/tag_1: the request failed before a complete response arrived " +
+        "(TypeError, ECONNRESET).",
+    );
     for (const text of rendered(error)) {
       expect(text).not.toContain(token);
     }
@@ -399,6 +408,9 @@ describe("over a real socket", () => {
         operation: "assignments.remove",
         method: "DELETE",
         path: "tag-assignments",
+        idempotent: false,
+        success: [204],
+        reread: null,
         label: "DELETE /api/v2/tag-assignments",
         query: {},
         body: JSON.stringify({

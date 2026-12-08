@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   type ApiError,
-  type ApiErrorFields,
   AuthenticationError,
   ConflictError,
   ForbiddenError,
@@ -71,7 +70,7 @@ describe("request headers", () => {
 });
 
 describe("error mapping", () => {
-  const cases: Array<[number, string, new (f: ApiErrorFields) => ApiError]> = [
+  const cases: Array<[number, string, abstract new (...args: never[]) => ApiError]> = [
     [404, "not_found", NotFoundError],
     [409, "conflict", ConflictError],
     [400, "validation_error", ValidationError],
@@ -101,7 +100,8 @@ describe("error mapping", () => {
       expect(apiError.code).toBe(code);
       expect(apiError.requestId).toBe("req_123");
       expect(apiError.details.field).toBe("slug");
-      expect(apiError.message).toBe("boom");
+      expect(apiError.serverMessage).toBe("boom");
+      expect(apiError.message).toContain(`[${code}] GET /api/v1/tags/tag_1: HTTP ${status}: boom.`);
     }
   });
 

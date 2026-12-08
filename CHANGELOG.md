@@ -12,6 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   dependency lifecycle script runs in CI or on a maintainer's machine. CI actions are pinned by commit
   SHA, and the Dependabot auto-merge workflow is removed: a maintainer reviews and merges every dependency
   update. ([#52](https://github.com/octoverse-id/octonomy-js/issues/52))
+- Every string an SDK error keeps (message, `fix`, `code`, `causeCode`, `requestId`,
+  `serverMessage`, `trace`, and each `details` key and value) has the configured token removed, bare
+  or as `Bearer <token>`. `details` is copied to depth 32 and 10,000 values, beyond which content
+  reads `"[truncated]"`, so a hostile error body cannot exhaust the stack.
+  ([#58](https://github.com/octoverse-id/octonomy-js/issues/58))
 
 ### Fixed
 - `create()`, `get()` and `update()` on `client.tags` and `client.vocabularies` returned a zero-valued
@@ -41,6 +46,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   id, a missing required argument, and a body JSON cannot encode. The message never shows the token.
 - `OctonomyConfig.allowBrowser`, and `reason` and `fix` on `OctonomyConfigError`.
 - `docs/migration.md`, the before/after page for moving from 0.1.0.
+- An agent-ready error contract ([#58](https://github.com/octoverse-id/octonomy-js/issues/58)).
+  Every error carries `fix` (the message's closing `Fix:` sentence) and `docsUrl` (its entry in the
+  new `docs/errors.md`). `ApiError`, `OctonomyTransportError` and `OctonomyMalformedResponseError`
+  add `context` (a `RequestContext`: API version, method, path, query, namespace, SDK version,
+  origin and the request id sent; never the token, headers or body), `sideEffects` (`none`,
+  `complete` or `unknown`) and `retryable` (true only when resending unchanged is safe; the SDK still
+  never retries). Messages read `[<code or reason>] <METHOD> <path>: <what>. <side effects> Fix:
+  <fix>`, and a write whose side effects are unknown names the read to run before retrying.
+- `ErrorCode` covers all 14 server codes. New classes: `FeatureDisabledError`
+  (`namespaced_writes_disabled`, `namespace_api_disabled`), `UnsupportedApiVersionError`
+  (`namespace_not_supported`), `AmbiguousResolutionError` (`ambiguous_resolution`), and
+  `OctonomyWalkInterruptedError` for the coming `walk()` methods.
+- `ApiError.serverMessage`, and `ApiError.requestId` falling back to the `X-Request-ID` response
+  header. `OctonomyMalformedResponseError.reason`: `not_json` for a 2xx that is not JSON, `envelope`
+  for one missing its envelope.
+- `isApiError(error, code)`, which narrows `error.code` to that code.
+- `instanceof` checks a brand, so it holds across the ESM and CommonJS builds loaded in one process.
 
 ### Changed
 - **Breaking:** a list method that receives a 2xx without a well-formed `{data, pagination}` envelope
@@ -59,9 +81,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `adapter` with reason `retired_key`, and a config-level `namespace`), a `tenantId`, `token`,
   `actorId` or `userAgent` that is not printable ASCII or has surrounding whitespace, a `baseUrl` with
   credentials, a query string, a fragment or a scheme other than http(s), an unknown `apiVersion`, and
-  construction where a browser `document` exists unless `allowBrowser: true` is set. Its constructor
-  takes `(problem, { reason, fix })` instead of `(message)`, and its message reads
-  `[reason] problem Fix: fix` and never shows the token or URL credentials.
+  construction where a browser `document` exists unless `allowBrowser: true` is set. Its message
+  reads `[reason] problem Fix: fix` and never shows the token or URL credentials.
+- **Breaking:** an `ApiError`'s `message` is the SDK's (`[not_found] GET /api/v2/tags/x: HTTP 404:
+  …`); the server's own text moved to `serverMessage`. `namespace_not_supported` and
+  `ambiguous_resolution` no longer match `ValidationError`, and `namespaced_writes_disabled` no
+  longer matches `ForbiddenError`: each has its own class (above). Every error class's constructor
+  takes `(message, fields)`, `fields` holding the new required properties, and
+  `ApiError.fromResponse` is removed. ([#58](https://github.com/octoverse-id/octonomy-js/issues/58))
 - **Breaking:** the minimum supported Node version is now 22 (`engines.node: ">=22"`). Node 18
   and Node 20 have reached end-of-life (Node 20 on 2026-04-30), and the next majors of the test and
   build tools drop them. CI covers Node 22 and 24, and the bundle targets `node22`.
@@ -78,8 +105,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** `OctonomyTransportError` no longer carries the underlying error as `cause`, because
   that error could hold the request's `Authorization` header. It exposes `reason` (`network`,
   `timeout` or `aborted`) and `causeCode` (a recognized platform code such as `ECONNREFUSED`)
-  instead, and its constructor takes `(message, { reason, causeCode })`. A call whose `signal` is
-  already aborted rejects without sending.
+  instead. A call whose `signal` is already aborted rejects without sending.
 
 ## [0.1.0] - 2026-06-09
 

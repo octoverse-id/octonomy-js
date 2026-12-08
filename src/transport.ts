@@ -1,14 +1,22 @@
 import {
-  ApiError,
+  apiErrorFor,
+  malformedErrorFor,
+  type RequestFacts,
+  type TransportFailure,
+  transportErrorFor,
+} from "./error-table";
+import type {
+  MalformedResponseReason,
   OctonomyMalformedResponseError,
   OctonomyTransportError,
-  type TransportErrorReason,
+  RequestContext,
+  TransportErrorReason,
 } from "./errors";
 import type { FetchLike, FetchLikeBody, FetchLikeInit, FetchLikeResponse } from "./fetch";
 import { isRecord } from "./internal";
 import type { ApiVersion, HttpMethod } from "./operation";
 import { type Page, parsePagination } from "./pagination";
-import { causeCodeOf, causeNameOf } from "./redact";
+import { causeCodeOf, causeNameOf, isPreDispatchCode, scrubText } from "./redact";
 import { VERSION } from "./version";
 
 /** Configuration the Transport needs; built by the Client from OctonomyConfig. */
@@ -34,6 +42,12 @@ export interface PreparedRequest {
   method: HttpMethod;
   /** The encoded path under /api/{v}/, e.g. "tags/abc". */
   path: string;
+  /** True when resending the request unchanged is safe (reads). */
+  idempotent: boolean;
+  /** The 2xx statuses the operation answers with. */
+  success: readonly number[];
+  /** For a write, the call that shows whether it was applied; null for a read. */
+  reread: string | null;
   /** "<METHOD> /api/{v}/<path>" for messages: the path, never the query string. */
   label: string;
   query: Record<string, string>;
@@ -44,11 +58,15 @@ export interface PreparedRequest {
   signal: AbortSignal | undefined;
 }
 
+/** A response body: its JSON value when it parses, or `json: false`. */
+type Decoded = { json: true; value: unknown } | { json: false };
+
 /** A 2xx response, before its envelope is checked. */
 interface Received {
   status: number;
-  body: unknown;
+  body: Decoded;
   requestId: string | null;
+  facts: RequestFacts;
 }
 
 /**
@@ -74,7 +92,13 @@ export class Transport {
   // Private fields keep the token out of util.inspect, JSON.stringify and
   // property enumeration of the client graph.
   readonly #fetch: FetchLike;
+  /** True when the caller injected `fetch`: a wrapper may have dispatched before failing. */
+  readonly #injected: boolean;
+  readonly #apiVersion: ApiVersion;
   readonly #root: string;
+  /** The root's path (a baseUrl path prefix plus /api/{v}), for error contexts. */
+  readonly #rootPath: string;
+  readonly #origin: string;
   readonly #headers: Readonly<Record<string, string>>;
   readonly #token: string;
   readonly #actorId: string | null;
@@ -85,7 +109,12 @@ export class Transport {
     // browser-style fetch throws "Illegal invocation" when `this` is not the
     // global object.
     this.#fetch = config.fetch ?? ((input, init) => globalThis.fetch(input, init));
+    this.#injected = config.fetch !== undefined;
+    this.#apiVersion = config.apiVersion;
     this.#root = `${config.baseUrl.replace(/\/+$/, "")}/api/${config.apiVersion}`;
+    const root = new URL(this.#root);
+    this.#rootPath = root.pathname.replace(/\/+$/, "");
+    this.#origin = root.origin;
     this.#token = config.token;
     this.#actorId = config.actorId ?? null;
     this.#timeout = config.timeout;
@@ -105,9 +134,10 @@ export class Transport {
    */
   async one<T>(args: PreparedRequest, map: (raw: Record<string, unknown>) => T): Promise<T> {
     const received = await this.send(args);
-    const data = isRecord(received.body) ? received.body.data : undefined;
+    const body = jsonBody(received);
+    const data = isRecord(body) ? body.data : undefined;
     if (!isResource(data)) {
-      throw malformed(args, received, 'expected a non-empty JSON object under "data"');
+      throw malformed(received, "envelope", 'expected a non-empty JSON object under "data"');
     }
     return map(data);
   }
@@ -121,16 +151,21 @@ export class Transport {
    */
   async many<T>(args: PreparedRequest, map: (raw: Record<string, unknown>) => T): Promise<Page<T>> {
     const received = await this.send(args);
-    const body = isRecord(received.body) ? received.body : {};
+    const decoded = jsonBody(received);
+    const body = isRecord(decoded) ? decoded : {};
     const rows = body.data;
     if (!Array.isArray(rows)) {
-      throw malformed(args, received, 'expected a JSON array under "data"');
+      throw malformed(received, "envelope", 'expected a JSON array under "data"');
     }
     if (!rows.every(isResource)) {
-      throw malformed(args, received, 'expected every "data" item to be a non-empty JSON object');
+      throw malformed(
+        received,
+        "envelope",
+        'expected every "data" item to be a non-empty JSON object',
+      );
     }
     if (!isRecord(body.pagination)) {
-      throw malformed(args, received, 'expected a JSON object under "pagination"');
+      throw malformed(received, "envelope", 'expected a JSON object under "pagination"');
     }
     return { data: rows.map(map), pagination: parsePagination(body.pagination) };
   }
@@ -156,12 +191,42 @@ export class Transport {
       init.body = args.body;
     }
 
-    const response = await this.exchange(buildUrl(this.#root, args), init, args);
+    const facts = this.facts(args);
+    const response = await this.exchange(buildUrl(this.#root, args), init, args, facts);
     const body = decodeBody(response.text);
     if (response.status < 200 || response.status >= 300) {
-      throw ApiError.fromResponse(response.status, body);
+      throw apiErrorFor(facts, response.status, body.json ? body.value : null, response.requestId);
     }
-    return { status: response.status, body, requestId: response.requestId };
+    return { status: response.status, body, requestId: response.requestId, facts };
+  }
+
+  /**
+   * What an error from this request may say about it: the request context
+   * (never the token, headers or body), the operation's idempotency and its
+   * re-read call.
+   */
+  private facts(args: PreparedRequest): RequestFacts {
+    const token = this.#token;
+    const namespaceType = args.headers["X-Namespace-Type"];
+    const namespaceId = args.headers["X-Namespace-ID"];
+    const query: Record<string, string> = {};
+    for (const [key, value] of Object.entries(args.query)) {
+      query[key] = scrubText(value, token);
+    }
+    const context: RequestContext = Object.freeze({
+      apiVersion: this.#apiVersion,
+      method: args.method,
+      path: scrubText(`${this.#rootPath}/${args.path}`, token),
+      query: Object.freeze(query),
+      namespace:
+        namespaceType !== undefined && namespaceId !== undefined
+          ? Object.freeze({ type: namespaceType, id: namespaceId })
+          : null,
+      sdkVersion: VERSION,
+      origin: this.#origin,
+      requestId: args.headers["X-Request-ID"] ?? null,
+    });
+    return { context, idempotent: args.idempotent, reread: args.reread, token };
   }
 
   /**
@@ -174,10 +239,12 @@ export class Transport {
     url: string,
     init: Omit<FetchLikeInit, "signal">,
     args: PreparedRequest,
+    facts: RequestFacts,
   ): Promise<{ status: number; text: string; requestId: string | null }> {
     const callerSignal = args.signal;
     if (callerSignal?.aborted) {
-      throw this.transportError("aborted", args, null);
+      // Refused before dispatch: nothing reached the server.
+      throw this.transportError(facts, "aborted", null, true);
     }
 
     const controller = new AbortController();
@@ -208,7 +275,7 @@ export class Transport {
         requestId: response.headers.get("X-Request-ID"),
       };
     } catch (error) {
-      throw this.transportError(stopped ?? "network", args, error);
+      throw this.transportError(facts, stopped ?? "network", error, false);
     } finally {
       if (timer !== undefined) {
         clearTimeout(timer);
@@ -221,34 +288,31 @@ export class Transport {
    * Build the error for a request that got no usable response. The underlying
    * error is read for its name and code only and never attached, so nothing it
    * carries (the request, its headers) reaches the caller's logs.
+   *
+   * A write's side effects are `none` only when the failure proves the request
+   * never left: an already-aborted signal, or, through the global `fetch`, a
+   * cause such as ECONNREFUSED. Through an injected `fetch` they stay
+   * `unknown`, since a wrapper may have dispatched an earlier attempt.
    */
   private transportError(
+    facts: RequestFacts,
     reason: TransportErrorReason,
-    args: PreparedRequest,
     error: unknown,
+    refusedBeforeDispatch: boolean,
   ): OctonomyTransportError {
-    const endpoint = args.label;
-    if (reason === "timeout") {
-      return new OctonomyTransportError(
-        `octonomy: ${endpoint} timed out after ${this.#timeout} ms. The client timeout covers ` +
-          "the whole exchange, including reading the response body; raise `timeout` if the " +
-          "server is slow but healthy.",
-        { reason, causeCode: null },
-      );
-    }
-    if (reason === "aborted") {
-      return new OctonomyTransportError(
-        `octonomy: ${endpoint} was aborted by the caller's signal.`,
-        { reason, causeCode: null },
-      );
-    }
-    const causeCode = causeCodeOf(error, this.#token);
-    const detail = [causeNameOf(error), causeCode].filter((part) => part !== null).join(", ");
-    return new OctonomyTransportError(
-      `octonomy: ${endpoint} failed before a response arrived (${detail}). Check that baseUrl ` +
-        "is reachable from this host, including any proxy between them.",
-      { reason, causeCode },
-    );
+    const causeCode = reason === "network" ? causeCodeOf(error, this.#token) : null;
+    const failure: TransportFailure = {
+      reason,
+      preDispatch:
+        refusedBeforeDispatch ||
+        (reason === "network" && !this.#injected && isPreDispatchCode(causeCode)),
+      causeName: reason === "network" ? causeNameOf(error) : null,
+      causeCode,
+      timeoutMs: this.#timeout,
+      redirect: null,
+      trace: [],
+    };
+    return transportErrorFor(facts, failure);
   }
 }
 
@@ -290,20 +354,24 @@ async function readText(body: FetchLikeBody | null): Promise<string> {
   return new TextDecoder().decode(joined);
 }
 
-/**
- * The response body as JSON when it parses, else the raw text (an empty body
- * stays ""), as the earlier axios transport decoded it: the envelope checks and the
- * status-based error fallback then see the same values.
- */
-function decodeBody(text: string): unknown {
+/** The response body as JSON when it parses; an empty or non-JSON body is `json: false`. */
+function decodeBody(text: string): Decoded {
   if (text === "") {
-    return "";
+    return { json: false };
   }
   try {
-    return JSON.parse(text) as unknown;
+    return { json: true, value: JSON.parse(text) as unknown };
   } catch {
-    return text;
+    return { json: false };
   }
+}
+
+/** The 2xx's JSON value; a body that is not JSON is `not_json`. */
+function jsonBody(received: Received): unknown {
+  if (!received.body.json) {
+    throw malformed(received, "not_json", "the body is not JSON");
+  }
+  return received.body.value;
 }
 
 /** An object with at least one key: what a serialized Octonomy resource always is. */
@@ -312,16 +380,9 @@ function isResource(value: unknown): value is Record<string, unknown> {
 }
 
 function malformed(
-  args: PreparedRequest,
   received: Received,
+  reason: MalformedResponseReason,
   problem: string,
 ): OctonomyMalformedResponseError {
-  const endpoint = args.label;
-  return new OctonomyMalformedResponseError(
-    `octonomy: malformed response from ${endpoint} (HTTP ${received.status}): ${problem}. ` +
-      "The SDK cannot tell which side is out of step: check that baseUrl is the Octonomy API's " +
-      "address and that this SDK release supports the server's version; if both hold, report the " +
-      "response to the SDK's maintainers as a contract mismatch.",
-    { statusCode: received.status, requestId: received.requestId },
-  );
+  return malformedErrorFor(received.facts, reason, received.status, received.requestId, problem);
 }

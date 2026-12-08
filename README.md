@@ -125,11 +125,23 @@ the flag.
 
 ## Errors
 
-Non-2xx responses reject with a typed subclass of `ApiError`, exposing `statusCode`, `code`, `details`,
-and `requestId`:
+Every error extends `OctonomyError` and carries `fix`, the corrective action (also the message's
+closing `Fix:` sentence), and `docsUrl`, its entry in [`docs/errors.md`](docs/errors.md). Errors from a
+request also carry:
+
+- `sideEffects`: `"none"` (nothing changed on the server), `"complete"` (the write was applied but
+  its response could not be decoded) or `"unknown"` (the write may have been applied: the message
+  names the read to run before retrying);
+- `retryable`: true only when resending the request unchanged is safe. The SDK never retries on its
+  own;
+- `context`: the request's method, path, query, namespace and origin, never the token, headers or
+  body.
+
+Non-2xx responses reject with a typed subclass of `ApiError`, exposing `statusCode`, `code`,
+`serverMessage`, `details` and `requestId`:
 
 ```ts
-import { NotFoundError, ValidationError } from "@octoverse-id/octonomy";
+import { ErrorCode, isApiError, NotFoundError, ValidationError } from "@octoverse-id/octonomy";
 
 try {
   await client.tags.get(id);
@@ -137,7 +149,9 @@ try {
   if (error instanceof NotFoundError) {
     // 404
   } else if (error instanceof ValidationError) {
-    console.log(error.details);
+    console.log(error.details); // server data, with the token removed
+  } else if (isApiError(error, ErrorCode.NamespacedWritesDisabled)) {
+    // error.code is narrowed to "namespaced_writes_disabled"
   }
 }
 ```
@@ -148,12 +162,15 @@ neither shows your token.
 
 A request that gets no usable response rejects with `OctonomyTransportError`. Its `reason` is
 `network` (with the platform error code, such as `ECONNREFUSED`, in `causeCode`), `timeout` or
-`aborted`. It never carries the underlying error, which can hold your token. A write whose request
-timed out or failed in transit may still have happened: read the resource back before retrying.
+`aborted`. It never carries the underlying error, which can hold your token. Check `sideEffects`
+before retrying a write: a timeout leaves it `"unknown"`.
 
-A 2xx response missing the envelope its endpoint guarantees (`{data}`, or `{data, pagination}` for
-lists) rejects with `OctonomyMalformedResponseError` instead of returning an empty model. It usually
-means `baseUrl` is not the Octonomy API, or the server runs a release this SDK does not support.
+A 2xx response the SDK cannot use (not JSON, or missing the `{data}` / `{data, pagination}` envelope
+its endpoint guarantees) rejects with `OctonomyMalformedResponseError` instead of returning an empty
+model. It usually means `baseUrl` is not the Octonomy API, or the server runs a release this SDK does
+not support.
+
+`instanceof` holds even when an app loads both the ESM and the CommonJS build of the SDK.
 
 ## Pagination
 
