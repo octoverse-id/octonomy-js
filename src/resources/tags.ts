@@ -1,4 +1,4 @@
-import { boolOr, nullableRecord, nullableString, numberOr, parseDate, stringOr } from "../internal";
+import type { Raw } from "../decode";
 import { body, type Caller, many, none, one, operation, query } from "../operation";
 import type { ListOptions, Page } from "../pagination";
 import type { RequestOptions } from "../request";
@@ -12,13 +12,22 @@ export interface Tag {
   id: string;
   tenantId: string;
   applicationId: string | null;
+  /**
+   * The namespace the tag belongs to (v2), such as `{ type: "merchant", id }`
+   * split into two fields; both are null for a global tag and always null on
+   * a v1 client, whose server strips them.
+   */
+  namespaceType: string | null;
+  /** The namespace id; null when `namespaceType` is null. */
+  namespaceId: string | null;
   name: string;
   slug: string;
   type: string;
   description: string | null;
   parentId: string | null;
   vocabularyId: string | null;
-  metadata: Record<string, unknown> | null;
+  /** Caller-defined JSON; always an object (`{}` when unset). */
+  metadata: Record<string, unknown>;
   isActive: boolean;
   usageCount: number;
   createdAt: Date;
@@ -35,38 +44,44 @@ export interface TagCreateParams {
   description?: string | null;
   parentId?: string | null;
   vocabularyId?: string | null;
-  metadata?: Record<string, unknown> | null;
+  /** A JSON object; the server refuses null. */
+  metadata?: Record<string, unknown>;
   isActive?: boolean;
 }
 
 /** Query inputs for reading one tag. */
 export interface TagGetParams {
-  /** Scopes the read to an application; a namespaced read needs it (v2). */
+  /** Scopes the read to an application; a token granted only some applications must name one. */
   applicationId?: string;
   /** v2 only: lets a namespaced read reach a global (tenant-shared) tag. */
   includeGlobal?: boolean;
 }
 
 /**
- * Body for updating a tag. Only provided fields are sent; `null` clears a
- * nullable field. A tag's application is fixed at creation: sending a
- * different `applicationId` is answered with 409 `scope_immutable`.
+ * Inputs for updating a tag. Body fields are sent only when set, and `null`
+ * clears a nullable one. `applicationId` is not a body field: it is sent as the
+ * `application_id` query parameter and names the application the request is
+ * scoped to, as for `get()` and `delete()` (a token granted only some
+ * applications must name one). It cannot move the tag: its application is
+ * fixed at creation, and the server answers a move with 409 `scope_immutable`.
  */
 export interface TagUpdateParams {
   name?: string;
   slug?: string;
   type?: string;
-  applicationId?: string | null;
+  /** The application the update is scoped to, sent as the `application_id` query parameter. */
+  applicationId?: string;
   description?: string | null;
   parentId?: string | null;
   vocabularyId?: string | null;
-  metadata?: Record<string, unknown> | null;
+  /** A JSON object; the server refuses null. */
+  metadata?: Record<string, unknown>;
   isActive?: boolean;
 }
 
 /** Query inputs for deactivating a tag. */
 export interface TagDeleteParams {
-  /** Scopes the request to an application; a namespaced delete needs it (v2). */
+  /** Scopes the request to an application; a token granted only some applications must name one. */
   applicationId?: string;
 }
 
@@ -84,30 +99,37 @@ export interface TagListParams extends ListOptions {
   vocabularyId?: string;
 }
 
-function fromApi(raw: Record<string, unknown>): Tag {
+function fromApi(raw: Raw): Tag {
   return {
-    id: stringOr(raw.id),
-    tenantId: stringOr(raw.tenant_id),
-    applicationId: nullableString(raw.application_id),
-    name: stringOr(raw.name),
-    slug: stringOr(raw.slug),
-    type: stringOr(raw.type),
-    description: nullableString(raw.description),
-    parentId: nullableString(raw.parent_id),
-    vocabularyId: nullableString(raw.vocabulary_id),
-    metadata: nullableRecord(raw.metadata),
-    isActive: boolOr(raw.is_active),
-    usageCount: numberOr(raw.usage_count),
-    createdAt: parseDate(raw.created_at),
-    updatedAt: parseDate(raw.updated_at),
+    id: raw.string("id"),
+    tenantId: raw.string("tenant_id"),
+    applicationId: raw.nullableString("application_id"),
+    namespaceType: raw.namespace("namespace_type"),
+    namespaceId: raw.namespace("namespace_id"),
+    name: raw.string("name"),
+    slug: raw.string("slug"),
+    type: raw.string("type"),
+    description: raw.nullableString("description"),
+    // The server omits parent_id and vocabulary_id when they are null instead
+    // of sending null: each is a dotted source through a nullable relation
+    // ("parent.id"), which DRF skips when it reaches None (octonomy
+    // tags/serializers.py, every release since 1.0.0). octonomy-php reads them
+    // the same way.
+    parentId: raw.omittableString("parent_id"),
+    vocabularyId: raw.omittableString("vocabulary_id"),
+    metadata: raw.object("metadata"),
+    isActive: raw.bool("is_active"),
+    usageCount: raw.count("usage_count"),
+    createdAt: raw.date("created_at"),
+    updatedAt: raw.date("updated_at"),
   };
 }
 
-const WRITE_FIELDS = {
+// The body fields create and update share; each adds its own applicationId.
+const BODY_FIELDS = {
   name: body("name"),
   slug: body("slug"),
   type: body("type"),
-  applicationId: body("application_id"),
   description: body("description"),
   parentId: body("parent_id"),
   vocabularyId: body("vocabulary_id"),
@@ -121,7 +143,7 @@ export const TAG_OPERATIONS = {
     name: "tags.create",
     method: "POST",
     path: "tags",
-    fields: WRITE_FIELDS,
+    fields: { ...BODY_FIELDS, applicationId: body("application_id") },
     paramsRequired: true,
     success: [201],
     idempotent: false,
@@ -166,7 +188,10 @@ export const TAG_OPERATIONS = {
     method: "PATCH",
     path: "tags/{id}",
     segments: ["id"],
-    fields: WRITE_FIELDS,
+    // v2 declares application_id both in the query and in the body; the body
+    // one can only move the tag (409 scope_immutable), so the SDK sends the
+    // scoping query parameter, as octonomy-php does (docs/spec-divergences.md).
+    fields: { ...BODY_FIELDS, applicationId: query("application_id") },
     paramsRequired: true,
     success: [200],
     idempotent: false,

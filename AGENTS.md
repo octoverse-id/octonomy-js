@@ -30,9 +30,12 @@ stays a faithful, ergonomic client.
   `DELETE` and must document the deactivation semantics rather than implying data loss.
 - Tag aliases are alternate identifiers that resolve to canonical tags and follow tenant/application
   compatibility rules.
-- Keep the SDK faithful to `docs/openapi.yaml`, the bundled contract reference. Where the live server
-  diverges from the generated spec — notably the `{data}` / `{data, pagination}` response envelopes the spec omits —
-  trust the server's real behavior and document the divergence in a comment.
+- Keep the SDK faithful to the vendored specs, `docs/openapi-v2.yaml` (v2) and `docs/openapi.yaml`
+  (v1), byte-identical to the server release `test/vendored.json` names; never edit them. Where the
+  live server diverges from a spec (the `{data}` / `{data, pagination}` envelopes, say), trust the
+  server's real behavior and add a row to `docs/spec-divergences.md` citing the server code and a
+  fixture. `test/spec-coverage.test.ts` fails on a spec operation that is neither an entry nor in its
+  `PENDING` list, and on a spec input that is neither an entry field nor a divergence row.
 
 ## API Client Rules
 
@@ -67,7 +70,11 @@ stays a faithful, ergonomic client.
   `src/errors.ts`), so a new class needs both.
 - Public types are **camelCase**. Inputs reach the snake_case wire format through the operation
   entry's `fields`, which skip `undefined` keys so PATCH sends only what's set; each resource's
-  `fromApi` maps responses back. Response timestamps are parsed to `Date`.
+  `fromApi` maps responses back, reading every declared field through the `Raw` readers in
+  `src/decode.ts`. A missing or mistyped field rejects with `OctonomyMalformedResponseError` reason
+  `decode` naming its path; an undeclared field is ignored. Never default a missing field. Response
+  timestamps are parsed to `Date`. An informational enum is an `OpenEnum<T>`, so a new server value
+  decodes as a string.
 - No new public export without a doc comment and tests.
 
 ## TypeScript Conventions
@@ -89,9 +96,14 @@ stays a faithful, ergonomic client.
   queue and fails on any request beyond it. Assert the request method,
   path, auth headers (`Authorization`, `X-Tenant-ID`), query params, and JSON body; assert the decoded
   model / `Page` on the response side.
-- Success responses replay fixtures captured from a real server (`test/fixtures/`, via `fixture()` +
-  `replay()`); never hand-write a success body. Only shapes a conforming server cannot produce, such
-  as a missing envelope, are synthetic. See `test/fixtures/README.md`.
+- Every 2xx reply comes from `test/corpus.ts`: `replay(fixture(name))` (captured from a real
+  server), `vector(name)` (octonomy-go's behavior vectors), `mutated(fixture, change)` (one recorded
+  change, for decoder tests) or `malformed(label, ...)` (a named shape no conforming server sends).
+  The fake `fetch` refuses any other 2xx, so never hand-write a success body. Check a request against
+  its capture with `expectCapturedRequest()`. See `test/fixtures/README.md`.
+- Never edit a vendored file (`test/fixtures/`, `test/vectors/`, the specs): `test/corpus.test.ts`
+  pins each to its sha256 in `test/vendored.json`, and `make verify-corpus` re-fetches each from its
+  upstream commit.
 - Test platform behavior (sockets, a body that stalls, a closed port) against a local
   `http.createServer` on `127.0.0.1:0`, and timeouts with Vitest fake timers.
 - Cover success paths, the `{data, pagination}` list envelope + camelCase mapping, and error→class
@@ -102,8 +114,10 @@ stays a faithful, ergonomic client.
 - Run `make check` before pushing and `make release-check` before a release.
 - Keep the README quickstart, `examples/quickstart.ts`, and `package.json`/`Makefile` scripts current
   with the public API.
-- Refresh the vendored `docs/openapi.yaml` from the Octonomy server when targeting a new contract, and
-  record the server version it tracks in `docs/versioning.md`.
+- To target a new server release, vendor both specs from its tag and the fixtures octonomy-php
+  captured from it, update `test/vendored.json` (repository, commit, upstream path, sha256 per file)
+  and run `make verify-corpus`. Record the release in `docs/versioning.md` and review
+  `docs/spec-divergences.md` against it.
 
 ## Development Pipeline
 

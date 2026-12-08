@@ -1,13 +1,32 @@
-import { readFileSync } from "node:fs";
 import { expect } from "vitest";
 import { type FetchLike, Octonomy, type OctonomyConfig } from "../src";
+import { type Fixture, isSourced, type Reply } from "./corpus";
 
+export {
+  describeMutation,
+  type Fixture,
+  fixture,
+  type Mutation,
+  malformed,
+  mutated,
+  type Reply,
+  replay,
+  vector,
+} from "./corpus";
+
+/**
+ * A hand-written reply. Only error statuses may be written by hand (AGENTS.md
+ * forbids hand-written success bodies); a 2xx comes from a `Reply`.
+ */
 export interface MockResponse {
   status: number;
   /** A string is sent as-is; anything else is sent as its JSON text. */
   data: unknown;
   headers?: Record<string, string>;
 }
+
+/** What the fake fetch can answer with. */
+export type Queued = Reply | MockResponse;
 
 /** One request the fake fetch received. */
 export interface CapturedRequest {
@@ -27,21 +46,39 @@ export interface MockServer {
 /** Statuses whose responses cannot carry a body. */
 const NULL_BODY_STATUSES = new Set([204, 205, 304]);
 
-/** Build the platform Response a fake fetch returns for a canned response. */
-export function toResponse(next: MockResponse): Response {
-  const text = typeof next.data === "string" ? next.data : JSON.stringify(next.data);
-  const body = NULL_BODY_STATUSES.has(next.status) || text === "" ? null : text;
+/** Refuse a hand-written 2xx: success bodies come from the corpus (ENG-24). */
+function checkSourced(next: Queued, position: number): void {
+  if (!isSourced(next) && next.status >= 200 && next.status < 300) {
+    throw new Error(
+      `reply #${position} is a hand-written ${next.status}: a success body comes from ` +
+        "fixture()/replay(), vector(), mutated() or malformed() in test/corpus.ts",
+    );
+  }
+}
+
+/** Build the platform Response a fake fetch returns for a queued reply. */
+export function toResponse(next: Queued): Response {
+  const text = isSourced(next)
+    ? next.text
+    : typeof next.data === "string"
+      ? next.data
+      : JSON.stringify(next.data);
+  const body = NULL_BODY_STATUSES.has(next.status) || text === null || text === "" ? null : text;
   return new Response(body, { status: next.status, headers: next.headers });
 }
 
 /**
- * A fake fetch that answers from a queue of canned responses and records every
- * request. A request beyond the queue fails as "unexpected request #n".
+ * A fake fetch that answers from a queue of replies and records every request.
+ * A hand-written 2xx in the queue throws here, before any request; a request
+ * beyond the queue fails as "unexpected request #n".
  */
-export function fakeFetch(responses: MockResponse[]): {
+export function fakeFetch(responses: Queued[]): {
   fetch: FetchLike;
   requests: CapturedRequest[];
 } {
+  for (const [index, next] of responses.entries()) {
+    checkSourced(next, index + 1);
+  }
   const requests: CapturedRequest[] = [];
   const fetch: FetchLike = async (url, init) => {
     requests.push({
@@ -55,23 +92,21 @@ export function fakeFetch(responses: MockResponse[]): {
     if (next === undefined) {
       throw new Error(`unexpected request #${requests.length}: ${init.method} ${url}`);
     }
+    checkSourced(next, requests.length);
     return toResponse(next);
   };
   return { fetch, requests };
 }
 
 /** Build a client backed by a queue of canned responses via a fake fetch. */
-export function makeClient(
-  responses: MockResponse[],
-  config: Partial<OctonomyConfig> = {},
-): MockServer {
+export function makeClient(responses: Queued[], config: Partial<OctonomyConfig> = {}): MockServer {
   const fake = fakeFetch(responses);
   const client = new Octonomy({
     baseUrl: "https://octonomy.test",
     token: "test-token",
-    tenantId: "tenant-1",
-    // The vendored fixtures are v1 captures; a v2 test passes apiVersion "v2".
-    apiVersion: "v1",
+    // The tenant the fixtures were captured under; the API version is the
+    // SDK's default (v2) unless a test passes one.
+    tenantId: "harness-tenant",
     fetch: fake.fetch,
     ...config,
   });
@@ -118,46 +153,43 @@ export function query(request: CapturedRequest): Record<string, string> {
   return Object.fromEntries(new URL(request.url).searchParams);
 }
 
-/**
- * A request/response pair captured from a real Octonomy server, vendored under
- * test/fixtures/ (see the README there). Success responses in tests come from
- * these, never from hand-written bodies, so a test cannot agree with its author
- * instead of with the server (octonomy-js#49).
- */
-export interface Fixture {
-  request: {
-    method: string;
-    path: string;
-    query: Record<string, string>;
-    body: Record<string, unknown> | null;
-  };
-  response: {
-    status: number;
-    headers: Record<string, string>;
-    body: unknown;
-  };
-}
-
-/** Load a captured fixture by name, e.g. `fixture("v1/tags/create")`. */
-export function fixture(name: string): Fixture {
-  const file = new URL(`./fixtures/${name}.json`, import.meta.url);
-  return JSON.parse(readFileSync(file, "utf8")) as Fixture;
+/** Request options a call sent, which the fixture does not record. */
+export interface Sent {
+  actorId?: string;
+  requestId?: string;
 }
 
 /**
- * Replay a fixture's response through the fake fetch as the JSON text the
- * server sent (no body for a 204), so the SDK decodes it as it would off the
- * wire.
+ * Assert the SDK sent the request the fixture was captured from: method, path,
+ * query, JSON body, and the headers a call should send (ENG-2). The tenant and
+ * the namespace pair come from the fixture; the actor and request id from the
+ * options the call passed (`sent`), or the fixture when it recorded them.
  */
-export function replay(captured: Fixture): MockResponse {
-  const { status, headers, body } = captured.response;
-  return { status, headers, data: body === null ? "" : JSON.stringify(body) };
+export function expectCapturedRequest(
+  request: CapturedRequest,
+  captured: Fixture,
+  sent: Sent = {},
+): void {
+  const wanted = captured.request;
+  expect(method(request)).toBe(wanted.method);
+  expect(new URL(request.url).pathname).toBe(wanted.path);
+  expect(query(request)).toEqual(wanted.query);
+  expect(request.body === undefined ? null : JSON.parse(request.body)).toEqual(wanted.body);
+  expect(header(request, "Authorization")).toMatch(/^Bearer \S+$/);
+  expect(header(request, "X-Tenant-ID")).toBe(wanted.headers["X-Tenant-ID"] ?? "");
+  expect(header(request, "X-Namespace-Type")).toBe(wanted.headers["X-Namespace-Type"] ?? "");
+  expect(header(request, "X-Namespace-ID")).toBe(wanted.headers["X-Namespace-ID"] ?? "");
+  expect(header(request, "X-Actor-ID")).toBe(sent.actorId ?? wanted.headers["X-Actor-ID"] ?? "");
+  expect(header(request, "X-Request-ID")).toBe(
+    sent.requestId ?? wanted.headers["X-Request-ID"] ?? "",
+  );
 }
 
-/** Assert the SDK sent the request the fixture was captured from. */
-export function expectCapturedRequest(request: CapturedRequest, captured: Fixture): void {
-  expect(method(request)).toBe(captured.request.method);
-  expect(new URL(request.url).pathname).toBe(captured.request.path);
-  expect(query(request)).toEqual(captured.request.query);
-  expect(jsonBody(request)).toEqual(captured.request.body ?? {});
+/** The namespace a fixture was captured in, as request options. */
+export function scopeOf(
+  captured: Fixture,
+): { namespace: { type: string; id: string } } | undefined {
+  const type = captured.request.headers["X-Namespace-Type"];
+  const id = captured.request.headers["X-Namespace-ID"];
+  return type === undefined || id === undefined ? undefined : { namespace: { type, id } };
 }

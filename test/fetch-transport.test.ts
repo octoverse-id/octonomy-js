@@ -81,7 +81,7 @@ describe("the FetchLike type", () => {
   });
 
   it("is what the client calls by default", async () => {
-    const fake = fakeFetch([replay(fixture("v1/tags/get"))]);
+    const fake = fakeFetch([replay(fixture("v2/tags/get"))]);
     vi.stubGlobal("fetch", fake.fetch);
     try {
       const client = new Octonomy(base);
@@ -196,7 +196,7 @@ describe("timeout", () => {
 
   it("clears its timer once the response is read", async () => {
     vi.useFakeTimers();
-    const fake = fakeFetch([replay(fixture("v1/tags/get"))]);
+    const fake = fakeFetch([replay(fixture("v2/tags/get"))]);
     const client = new Octonomy({ ...base, fetch: fake.fetch });
 
     await client.tags.get("tag_1");
@@ -207,7 +207,7 @@ describe("timeout", () => {
 
 describe("caller signal", () => {
   it("rejects an already-aborted signal before fetch is called", async () => {
-    const fake = fakeFetch([replay(fixture("v1/tags/get"))]);
+    const fake = fakeFetch([replay(fixture("v2/tags/get"))]);
     const client = new Octonomy({ ...base, fetch: fake.fetch });
 
     const error = await transportError(
@@ -236,7 +236,7 @@ describe("caller signal", () => {
     const caller = new AbortController();
     const add = vi.spyOn(caller.signal, "addEventListener");
     const remove = vi.spyOn(caller.signal, "removeEventListener");
-    const captured = replay(fixture("v1/tags/get"));
+    const captured = replay(fixture("v2/tags/get"));
     const fake = fakeFetch([captured, captured, captured]);
     const client = new Octonomy({ ...base, fetch: fake.fetch });
 
@@ -463,7 +463,7 @@ describe("over a real socket", () => {
   });
 
   it("sends the headers and query the server decodes back", async () => {
-    const captured = fixture("v1/tags/list-empty");
+    const captured = fixture("v2/tags/list-empty");
     const server = await listen((_request, response) => {
       response.writeHead(200, { "Content-Type": "application/json" });
       response.end(JSON.stringify(captured.response.body));
@@ -517,7 +517,7 @@ describe("over a real socket", () => {
   });
 
   it("reads a 2xx through the platform fetch exactly as the fake one", async () => {
-    const captured = fixture("v1/tags/get");
+    const captured = fixture("v2/tags/get");
     const server = await listen((_request, response) => {
       const replayed = toResponse(replay(captured));
       response.writeHead(replayed.status, {
@@ -528,7 +528,7 @@ describe("over a real socket", () => {
     });
     try {
       const client = new Octonomy({ ...base, baseUrl: server.baseUrl });
-      const tag = await client.tags.get("00000000-0000-4000-8000-00000000000a");
+      const tag = await client.tags.get("00000000-0000-4000-8000-00000000002d");
       expect(tag.slug).toBe("featured");
     } finally {
       await server.close();

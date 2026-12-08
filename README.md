@@ -85,8 +85,11 @@ const scoped = { namespace: { type: "merchant", id: "store-42" } };
 
 await client.tags.get(tagId, { applicationId: "storefront" }, scoped);
 await client.tags.list({ type: "label", includeGlobal: true }, scoped);
-await client.tags.update(tagId, { isActive: false }, { ...scoped, actorId: "svc-catalog" });
-await client.tags.delete(tagId, {}, scoped); // deactivates the tag
+await client.tags.update(tagId, { applicationId: "storefront", isActive: false }, {
+  ...scoped,
+  actorId: "svc-catalog",
+});
+await client.tags.delete(tagId, { applicationId: "storefront" }, scoped); // deactivates the tag
 ```
 
 A namespace is set per call; there is no client-wide default, so a call that leaves it out reads or

@@ -7,7 +7,9 @@
       "!**/coverage",
       "!**/node_modules",
       "!**/docs/openapi.yaml",
-      "!**/test/fixtures"
+      "!**/docs/openapi-v2.yaml",
+      "!**/test/fixtures",
+      "!**/test/vectors"
     ]
   },
   "assist": { "actions": { "source": { "organizeImports": "on" } } },

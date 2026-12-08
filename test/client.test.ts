@@ -14,7 +14,7 @@ import {
 } from "../src";
 import { fixture, header, makeClient, replay } from "./helpers";
 
-const tagFound = () => replay(fixture("v1/tags/get"));
+const tagFound = () => replay(fixture("v2/tags/get"));
 
 describe("config validation", () => {
   const invalid: Array<[string, Partial<OctonomyConfig>]> = [
@@ -47,10 +47,10 @@ describe("request headers", () => {
 
     const request = server.requests[0];
     if (!request) throw new Error("no request");
-    expect(request.url).toBe("https://octonomy.test/api/v1/tags/tag_1");
+    expect(request.url).toBe("https://octonomy.test/api/v2/tags/tag_1");
     expect(request.method).toBe("GET");
     expect(header(request, "Authorization")).toBe("Bearer test-token");
-    expect(header(request, "X-Tenant-ID")).toBe("tenant-1");
+    expect(header(request, "X-Tenant-ID")).toBe("harness-tenant");
     expect(header(request, "Accept")).toBe("application/json");
     expect(header(request, "User-Agent")).toBe(`octonomy-js/${VERSION}`);
     expect(header(request, "X-Actor-ID")).toBe("");
@@ -101,7 +101,7 @@ describe("error mapping", () => {
       expect(apiError.requestId).toBe("req_123");
       expect(apiError.details.field).toBe("slug");
       expect(apiError.serverMessage).toBe("boom");
-      expect(apiError.message).toContain(`[${code}] GET /api/v1/tags/tag_1: HTTP ${status}: boom.`);
+      expect(apiError.message).toContain(`[${code}] GET /api/v2/tags/tag_1: HTTP ${status}: boom.`);
     }
   });
 

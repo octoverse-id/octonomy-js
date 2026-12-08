@@ -1,3 +1,4 @@
+import { DecodeFailure, Raw } from "./decode";
 import {
   apiErrorFor,
   malformedErrorFor,
@@ -21,8 +22,8 @@ import type {
   FetchLikeResponse,
 } from "./fetch";
 import { isRecord } from "./internal";
-import type { ApiVersion, HttpMethod } from "./operation";
-import { type Page, parsePagination } from "./pagination";
+import type { ApiVersion, Decode, HttpMethod } from "./operation";
+import { decodePagination, type Page } from "./pagination";
 import {
   causeCodeOf,
   causeNameOf,
@@ -158,12 +159,13 @@ export class Transport {
   }
 
   /**
-   * Call a single-resource endpoint and map the object under `data`.
+   * Call a single-resource endpoint and decode the object under `data`.
    *
-   * @throws OctonomyMalformedResponseError when the 2xx body has no non-empty
-   *   JSON object under `data`.
+   * @throws OctonomyMalformedResponseError with reason `envelope` when the 2xx
+   *   body has no non-empty JSON object under `data`, and `decode` when a
+   *   declared field is missing or has the wrong type.
    */
-  async one<T>(args: PreparedRequest, map: (raw: Record<string, unknown>) => T): Promise<T> {
+  async one<T>(args: PreparedRequest, decode: Decode<T>): Promise<T> {
     const received = await this.send(args);
     expectStatus(received, args);
     const body = jsonBody(received);
@@ -171,17 +173,19 @@ export class Transport {
     if (!isResource(data)) {
       throw malformed(received, "envelope", 'expected a non-empty JSON object under "data"');
     }
-    return map(data);
+    return decoding(received, () => decode(new Raw(data, "data", this.#apiVersion)));
   }
 
   /**
-   * Call a list endpoint and map its `{data, pagination}` envelope into a Page.
-   * The whole envelope is checked before any row is mapped.
+   * Call a list endpoint and decode its `{data, pagination}` envelope into a
+   * Page. The whole envelope is checked before any row is decoded.
    *
-   * @throws OctonomyMalformedResponseError when `data` is not an array of
-   *   non-empty objects, or `pagination` is not an object.
+   * @throws OctonomyMalformedResponseError with reason `envelope` when `data`
+   *   is not an array of non-empty objects or `pagination` is not an object,
+   *   and `decode` when a declared field of a row or of `pagination` is
+   *   missing or has the wrong type.
    */
-  async many<T>(args: PreparedRequest, map: (raw: Record<string, unknown>) => T): Promise<Page<T>> {
+  async many<T>(args: PreparedRequest, decode: Decode<T>): Promise<Page<T>> {
     const received = await this.send(args);
     expectStatus(received, args);
     const decoded = jsonBody(received);
@@ -197,10 +201,15 @@ export class Transport {
         'expected every "data" item to be a non-empty JSON object',
       );
     }
-    if (!isRecord(body.pagination)) {
+    const pagination = body.pagination;
+    if (!isRecord(pagination)) {
       throw malformed(received, "envelope", 'expected a JSON object under "pagination"');
     }
-    return { data: rows.map(map), pagination: parsePagination(body.pagination) };
+    const version = this.#apiVersion;
+    return decoding(received, () => ({
+      data: rows.map((row, index) => decode(new Raw(row, `data[${index}]`, version))),
+      pagination: decodePagination(new Raw(pagination, "pagination", version)),
+    }));
   }
 
   /**
@@ -584,6 +593,18 @@ function jsonBody(received: Received): unknown {
     throw malformed(received, "not_json", "the body is not JSON");
   }
   return received.body.value;
+}
+
+/** Run a decoder, reporting a missing or mistyped field as `decode` with its path. */
+function decoding<T>(received: Received, decode: () => T): T {
+  try {
+    return decode();
+  } catch (error) {
+    if (error instanceof DecodeFailure) {
+      throw malformed(received, "decode", `${error.path}: ${error.problem}`);
+    }
+    throw error;
+  }
 }
 
 /** An object with at least one key: what a serialized Octonomy resource always is. */

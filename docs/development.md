@@ -40,9 +40,10 @@ from a queue of canned responses and fails on any request beyond it:
   JSON body — read back through `lastRequest`, `query`, `jsonBody`, `header`.
 - **Response side:** the decoded model / `Page`, camelCase mapping, and error→class assertions via
   `rejects.toBeInstanceOf(...)` or a try/catch on `ApiError`.
-- **Captured fixtures:** success responses are replayed from `test/fixtures/` (real server captures)
-  with `fixture()` + `replay()`, and `expectCapturedRequest()` checks the SDK sent the captured request.
-  Never hand-write a success body; see `test/fixtures/README.md`.
+- **Captured fixtures:** every 2xx reply comes from `test/corpus.ts`: `replay(fixture(name))` (a real
+  server capture in `test/fixtures/`), `vector(name)`, `mutated(fixture, change)` or
+  `malformed(label, response)`. The fake `fetch` refuses a hand-written 2xx, and
+  `expectCapturedRequest()` checks the SDK sent the captured request. See `test/fixtures/README.md`.
 
 Transport behavior that depends on the platform `fetch` (a closed port, a body the server stops
 sending, a DELETE with a JSON body) is tested against a local `http.createServer` on `127.0.0.1:0`,
@@ -63,6 +64,15 @@ npx tsx examples/quickstart.ts
 
 ## Keeping the contract current
 
-`docs/openapi.yaml` is vendored from the Octonomy server. When targeting a new server contract, refresh
-it (regenerate on the server with `make openapi`, copy the file here), reconcile the model types and
-mappers, and note the server version in [versioning.md](versioning.md).
+`docs/openapi-v2.yaml` and `docs/openapi.yaml` are vendored byte for byte from a server release tag,
+with the fixtures octonomy-php captured from that release; `test/vendored.json` records where each file
+came from and its sha256. When targeting a new server release:
+
+1. Copy both specs from the server's release tag and the fixtures from the octonomy-php commit that
+   captured that release; update `test/vendored.json`.
+2. Run `make verify-corpus`, which re-fetches every file from its recorded commit and compares
+   sha256s.
+3. Run `make check`. `test/spec-coverage.test.ts` names any new operation or input the SDK does not
+   cover; reconcile the model types and decoders, and review
+   [spec-divergences.md](spec-divergences.md).
+4. Record the release in [versioning.md](versioning.md).

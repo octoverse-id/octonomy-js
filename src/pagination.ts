@@ -1,4 +1,4 @@
-import { nullableString, numberOr } from "./internal";
+import type { Raw } from "./decode";
 
 /** Metadata returned alongside every list response. */
 export interface Pagination {
@@ -24,17 +24,19 @@ export interface ListOptions {
 }
 
 /**
- * Map the `pagination` object of a list envelope. Transport.many() checks the
- * envelope itself before calling this.
+ * Decode the `pagination` object of a list envelope, as strictly as a model
+ * (ENG-12): `limit`, `offset` and `count` are non-negative integers, and `next`
+ * and `previous` a string or null. `walk()` relies on `offset`, so a default
+ * here would hide a server or proxy that ignores it.
  *
  * @internal
  */
-export function parsePagination(raw: Record<string, unknown>): Pagination {
+export function decodePagination(raw: Raw): Pagination {
   return {
-    limit: numberOr(raw.limit),
-    offset: numberOr(raw.offset),
-    count: numberOr(raw.count),
-    next: nullableString(raw.next),
-    previous: nullableString(raw.previous),
+    limit: raw.count("limit"),
+    offset: raw.count("offset"),
+    count: raw.count("count"),
+    next: raw.nullableString("next"),
+    previous: raw.nullableString("previous"),
   };
 }

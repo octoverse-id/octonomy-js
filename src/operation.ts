@@ -13,6 +13,7 @@
  * @internal
  */
 
+import type { Raw } from "./decode";
 import { refusalDocsUrl } from "./error-table";
 import { OctonomyUsageError, type UsageErrorReason } from "./errors";
 import {
@@ -55,8 +56,11 @@ export function body(wire: string): Field {
  */
 export type Fields<P> = { readonly [K in keyof Required<P>]: Field };
 
-/** Decodes one JSON object from a response into a model. */
-export type Decode<T> = (raw: Record<string, unknown>) => T;
+/**
+ * Decodes one JSON object from a response into a model, reading each declared
+ * field strictly through `raw`.
+ */
+export type Decode<T> = (raw: Raw) => T;
 
 /** How an operation reads its 2xx. */
 export type Reader<R> = (transport: Transport, request: PreparedRequest) => Promise<R>;

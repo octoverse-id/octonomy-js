@@ -11,6 +11,7 @@ import {
   OctonomyTransportError,
 } from "../src";
 import { MAX_BODY_BYTES, MAX_ERROR_BODY_BYTES } from "../src/transport";
+import { fixture } from "./corpus";
 
 // Transport hardening (ENG-5, ENG-6, ENG-7, ENG-18, ENG-41, ENG-45). The
 // real-socket tests use the platform fetch against a local server, so the
@@ -18,19 +19,8 @@ import { MAX_BODY_BYTES, MAX_ERROR_BODY_BYTES } from "../src/transport";
 
 const token = "svc_hardening_token_51f0";
 const base = { token, tenantId: "acme", apiVersion: "v2" as const };
-const tagBody = JSON.stringify({
-  data: {
-    id: "tag_1",
-    tenant_id: "acme",
-    name: "Featured",
-    slug: "featured",
-    type: "label",
-    is_active: true,
-    usage_count: 0,
-    created_at: "2026-01-01T00:00:00Z",
-    updated_at: "2026-01-01T00:00:00Z",
-  },
-});
+// The real-socket server's 2xx replies are corpus bodies (ENG-47).
+const tagBody = JSON.stringify(fixture("v2/tags/get").response.body);
 
 type Handler = (request: IncomingMessage, response: ServerResponse) => void;
 
@@ -261,7 +251,7 @@ describe("body caps", () => {
 
     const tags = await Promise.all(Array.from({ length: 10 }, () => client.tags.get("tag_1")));
 
-    expect(tags.map((tag) => tag.id)).toEqual(Array(10).fill("tag_1"));
+    expect(tags.map((tag) => tag.slug)).toEqual(Array(10).fill("featured"));
   }, 60_000);
 
   it("frees the connection of every body it refuses (ENG-45)", async () => {
@@ -297,7 +287,7 @@ describe("body caps", () => {
     }
     const tag = await client.tags.get("tag_1");
 
-    expect(tag.id).toBe("tag_1");
+    expect(tag.slug).toBe("featured");
     expect(served).toBe(21);
   }, 60_000);
 });

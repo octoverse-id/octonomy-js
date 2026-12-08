@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install build test typecheck lint format check version-check release-check
+.PHONY: help install build test typecheck lint format check verify-corpus version-check release-check
 
 help: ## List available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | \
@@ -25,6 +25,9 @@ format: ## Apply formatting (Biome)
 
 check: ## Fast pre-push gate (lint + typecheck + test)
 	npm run check
+
+verify-corpus: ## Re-fetch every vendored fixture and spec from its upstream commit and compare sha256
+	node scripts/verify-corpus.mjs
 
 version-check: ## Verify src/version.ts, package.json, and CHANGELOG.md agree
 	@code_ver=$$(grep -E 'export const VERSION' src/version.ts | sed -E 's/.*"([^"]+)".*/\1/'); \
