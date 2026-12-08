@@ -1,6 +1,7 @@
 import { boolOr, nullableRecord, nullableString, parseDate, stringOr } from "../internal";
+import { body, type Caller, many, none, one, operation, query } from "../operation";
 import type { ListOptions, Page } from "../pagination";
-import type { RequestOptions, Transport } from "../transport";
+import type { RequestOptions } from "../request";
 
 /**
  * A tenant-scoped grouping for tags. A vocabulary with a null `applicationId` is
@@ -43,7 +44,26 @@ export interface VocabularyUpdateParams {
 export interface VocabularyListParams extends ListOptions {
   applicationId?: string;
   includeShared?: boolean;
+  /** v2 only: lets a namespaced list also return global (tenant-shared) vocabularies. */
+  includeGlobal?: boolean;
   isActive?: boolean;
+  /** Free-text search, sent as the server's `q`. */
+  query?: string;
+  slug?: string;
+}
+
+/** Query inputs for reading one vocabulary. */
+export interface VocabularyGetParams {
+  /** Scopes the read to an application; a namespaced read needs it (v2). */
+  applicationId?: string;
+  /** v2 only: lets a namespaced read reach a global (tenant-shared) vocabulary. */
+  includeGlobal?: boolean;
+}
+
+/** Query inputs for deactivating a vocabulary. */
+export interface VocabularyDeleteParams {
+  /** Scopes the request to an application; a namespaced delete needs it (v2). */
+  applicationId?: string;
 }
 
 function fromApi(raw: Record<string, unknown>): Vocabulary {
@@ -61,105 +81,132 @@ function fromApi(raw: Record<string, unknown>): Vocabulary {
   };
 }
 
-function createToApi(params: VocabularyCreateParams): Record<string, unknown> {
-  const body: Record<string, unknown> = { name: params.name, slug: params.slug };
-  if (params.applicationId !== undefined) body.application_id = params.applicationId;
-  if (params.description !== undefined) body.description = params.description;
-  if (params.metadata !== undefined) body.metadata = params.metadata;
-  if (params.isActive !== undefined) body.is_active = params.isActive;
-  return body;
-}
+const WRITE_FIELDS = {
+  name: body("name"),
+  slug: body("slug"),
+  applicationId: body("application_id"),
+  description: body("description"),
+  metadata: body("metadata"),
+  isActive: body("is_active"),
+} as const;
 
-function updateToApi(params: VocabularyUpdateParams): Record<string, unknown> {
-  const body: Record<string, unknown> = {};
-  if (params.name !== undefined) body.name = params.name;
-  if (params.slug !== undefined) body.slug = params.slug;
-  if (params.applicationId !== undefined) body.application_id = params.applicationId;
-  if (params.description !== undefined) body.description = params.description;
-  if (params.metadata !== undefined) body.metadata = params.metadata;
-  if (params.isActive !== undefined) body.is_active = params.isActive;
-  return body;
-}
-
-function listToQuery(params?: VocabularyListParams): Record<string, string> {
-  const query: Record<string, string> = {};
-  if (!params) return query;
-  if (params.applicationId !== undefined) query.application_id = params.applicationId;
-  if (params.includeShared !== undefined) query.include_shared = String(params.includeShared);
-  if (params.isActive !== undefined) query.is_active = String(params.isActive);
-  if (params.limit !== undefined) query.limit = String(params.limit);
-  if (params.offset !== undefined) query.offset = String(params.offset);
-  return query;
-}
+/** The /vocabularies operations. @internal */
+export const VOCABULARY_OPERATIONS = {
+  create: operation<VocabularyCreateParams, Vocabulary>({
+    name: "vocabularies.create",
+    method: "POST",
+    path: "vocabularies",
+    fields: WRITE_FIELDS,
+    paramsRequired: true,
+    success: [201],
+    idempotent: false,
+    read: one(fromApi),
+  }),
+  get: operation<VocabularyGetParams, Vocabulary>({
+    name: "vocabularies.get",
+    method: "GET",
+    path: "vocabularies/{id}",
+    segments: ["id"],
+    fields: { applicationId: query("application_id"), includeGlobal: query("include_global") },
+    success: [200],
+    idempotent: true,
+    read: one(fromApi),
+  }),
+  list: operation<VocabularyListParams, Page<Vocabulary>>({
+    name: "vocabularies.list",
+    method: "GET",
+    path: "vocabularies",
+    fields: {
+      applicationId: query("application_id"),
+      includeShared: query("include_shared"),
+      includeGlobal: query("include_global"),
+      isActive: query("is_active"),
+      query: query("q"),
+      slug: query("slug"),
+      limit: query("limit"),
+      offset: query("offset"),
+    },
+    success: [200],
+    idempotent: true,
+    read: many(fromApi),
+  }),
+  update: operation<VocabularyUpdateParams, Vocabulary>({
+    name: "vocabularies.update",
+    method: "PATCH",
+    path: "vocabularies/{id}",
+    segments: ["id"],
+    fields: WRITE_FIELDS,
+    paramsRequired: true,
+    success: [200],
+    idempotent: true,
+    read: one(fromApi),
+  }),
+  delete: operation<VocabularyDeleteParams, void>({
+    name: "vocabularies.delete",
+    method: "DELETE",
+    path: "vocabularies/{id}",
+    segments: ["id"],
+    fields: { applicationId: query("application_id") },
+    success: [204],
+    idempotent: true,
+    read: none,
+  }),
+};
 
 /** Accesses the /vocabularies endpoints. Reach it via `client.vocabularies`. */
 export class VocabularyService {
-  constructor(private readonly transport: Transport) {}
+  readonly #caller: Caller;
+
+  /** @internal */
+  constructor(caller: Caller) {
+    this.#caller = caller;
+  }
 
   /** Create a vocabulary (POST /vocabularies). */
-  async create(params: VocabularyCreateParams, options?: RequestOptions): Promise<Vocabulary> {
-    return this.transport.one(
-      {
-        method: "POST",
-        path: "vocabularies",
-        body: createToApi(params),
-        options,
-      },
-      fromApi,
-    );
+  create(params: VocabularyCreateParams, options?: RequestOptions | null): Promise<Vocabulary> {
+    // biome-ignore lint/complexity/noArguments: the surplus-argument check reads them (DX-7)
+    return this.#caller.call(VOCABULARY_OPERATIONS.create, [params, options], arguments);
   }
 
   /** Retrieve a vocabulary by id (GET /vocabularies/{id}). */
-  async get(id: string, options?: RequestOptions): Promise<Vocabulary> {
-    return this.transport.one(
-      {
-        method: "GET",
-        path: `vocabularies/${encodeURIComponent(id)}`,
-        options,
-      },
-      fromApi,
-    );
+  get(
+    id: string,
+    params?: VocabularyGetParams | null,
+    options?: RequestOptions | null,
+  ): Promise<Vocabulary> {
+    // biome-ignore lint/complexity/noArguments: the surplus-argument check reads them (DX-7)
+    return this.#caller.call(VOCABULARY_OPERATIONS.get, [id, params, options], arguments);
   }
 
   /** List a page of vocabularies (GET /vocabularies). */
-  async list(params?: VocabularyListParams, options?: RequestOptions): Promise<Page<Vocabulary>> {
-    return this.transport.many(
-      {
-        method: "GET",
-        path: "vocabularies",
-        query: listToQuery(params),
-        options,
-      },
-      fromApi,
-    );
+  list(
+    params?: VocabularyListParams | null,
+    options?: RequestOptions | null,
+  ): Promise<Page<Vocabulary>> {
+    // biome-ignore lint/complexity/noArguments: the surplus-argument check reads them (DX-7)
+    return this.#caller.call(VOCABULARY_OPERATIONS.list, [params, options], arguments);
   }
 
   /** Partially update a vocabulary (PATCH /vocabularies/{id}). */
-  async update(
+  update(
     id: string,
     params: VocabularyUpdateParams,
-    options?: RequestOptions,
+    options?: RequestOptions | null,
   ): Promise<Vocabulary> {
-    return this.transport.one(
-      {
-        method: "PATCH",
-        path: `vocabularies/${encodeURIComponent(id)}`,
-        body: updateToApi(params),
-        options,
-      },
-      fromApi,
-    );
+    // biome-ignore lint/complexity/noArguments: the surplus-argument check reads them (DX-7)
+    return this.#caller.call(VOCABULARY_OPERATIONS.update, [id, params, options], arguments);
   }
 
   /**
    * Deactivate a vocabulary (DELETE /vocabularies/{id}). Octonomy treats
    * deletion as deactivation; the record and its history are retained.
    */
-  async delete(id: string, options?: RequestOptions): Promise<void> {
-    await this.transport.none({
-      method: "DELETE",
-      path: `vocabularies/${encodeURIComponent(id)}`,
-      options,
-    });
+  delete(
+    id: string,
+    params?: VocabularyDeleteParams | null,
+    options?: RequestOptions | null,
+  ): Promise<void> {
+    // biome-ignore lint/complexity/noArguments: the surplus-argument check reads them (DX-7)
+    return this.#caller.call(VOCABULARY_OPERATIONS.delete, [id, params, options], arguments);
   }
 }

@@ -24,10 +24,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   accepts. The global `fetch` and undici's `fetch` both fit it.
 - `OctonomyMalformedResponseError` (with `statusCode` and `requestId`), thrown when a 2xx response is
   missing the envelope its endpoint guarantees, instead of returning an empty model or page.
+- `OctonomyConfig.apiVersion` (`"v2"`, the default, or `"v1"`) and the `client.apiVersion` getter.
+  ([#56](https://github.com/octoverse-id/octonomy-js/issues/56))
+- `RequestOptions.namespace` (`{ type, id }`, v2 only), sent as `X-Namespace-Type` and
+  `X-Namespace-ID`, and `RequestOptions.requestId`, sent as `X-Request-ID`. There is no client-wide
+  namespace.
+- A params object on `get()` and `delete()` (`TagGetParams`, `TagDeleteParams`,
+  `VocabularyGetParams`, `VocabularyDeleteParams`) with `applicationId`, sent as `application_id`;
+  `includeGlobal` (v2 only, sent as `include_global`) on `get()` and `list()`; and `query` (sent as
+  `q`) and `slug` on `vocabularies.list()`, which the server accepted but the SDK did not send.
+- `OctonomyUsageError` (`reason`, `operation`, `fix`), the rejection for a call the SDK can tell is
+  wrong, raised before anything is sent: request options inside params, a surplus positional
+  argument, a key the method does not declare, a params or options slot that is not a plain object, a
+  namespace or `includeGlobal` on a v1 client, a malformed namespace (padded, blank, non-ASCII, or
+  the reserved type `global`), an unsafe `actorId` or `requestId` header value, an empty, `.` or `..`
+  id, a missing required argument, and a body JSON cannot encode. The message never shows the token.
+- `OctonomyConfig.allowBrowser`, and `reason` and `fix` on `OctonomyConfigError`.
+- `docs/migration.md`, the before/after page for moving from 0.1.0.
 
 ### Changed
 - **Breaking:** a list method that receives a 2xx without a well-formed `{data, pagination}` envelope
   now throws `OctonomyMalformedResponseError`. It used to resolve to an empty `Page`.
+- **Breaking:** the client targets `/api/v2` by default. Set `apiVersion: "v1"` for a server older
+  than 2.0.0. ([#56](https://github.com/octoverse-id/octonomy-js/issues/56))
+- **Breaking:** every method follows one signature rule: path ids, then a params object, then
+  `RequestOptions` last. `tags.get()`, `tags.delete()`, `vocabularies.get()` and
+  `vocabularies.delete()` now take `(id, params?, options?)`, so their options move from the second
+  argument to the third. The 0.1.0 form (`get(id, { signal })`) rejects with `OctonomyUsageError`
+  reason `request_option_in_params` and sends nothing.
+- **Breaking:** a params or options object holding a key the method does not declare rejects with
+  `OctonomyUsageError` reason `unknown_key`. A model passed to `update()` compiles but is refused for
+  its read-only keys.
+- **Breaking:** the constructor throws `OctonomyConfigError` for an unknown config key (the retired
+  `adapter` with reason `retired_key`, and a config-level `namespace`), a `tenantId`, `token`,
+  `actorId` or `userAgent` that is not printable ASCII or has surrounding whitespace, a `baseUrl` with
+  credentials, a query string, a fragment or a scheme other than http(s), an unknown `apiVersion`, and
+  construction where a browser `document` exists unless `allowBrowser: true` is set. Its constructor
+  takes `(problem, { reason, fix })` instead of `(message)`, and its message reads
+  `[reason] problem Fix: fix` and never shows the token or URL credentials.
 - **Breaking:** the minimum supported Node version is now 22 (`engines.node: ">=22"`). Node 18
   and Node 20 have reached end-of-life (Node 20 on 2026-04-30), and the next majors of the test and
   build tools drop them. CI covers Node 22 and 24, and the bundle targets `node22`.

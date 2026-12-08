@@ -1,6 +1,7 @@
 import { boolOr, nullableRecord, nullableString, numberOr, parseDate, stringOr } from "../internal";
+import { body, type Caller, many, none, one, operation, query } from "../operation";
 import type { ListOptions, Page } from "../pagination";
-import type { RequestOptions, Transport } from "../transport";
+import type { RequestOptions } from "../request";
 
 /**
  * The core tagging unit. A tag with a null `applicationId` is shared across the
@@ -29,6 +30,7 @@ export interface TagCreateParams {
   name: string;
   slug: string;
   type: string;
+  /** The tag's application; null or absent shares it across the tenant. */
   applicationId?: string | null;
   description?: string | null;
   parentId?: string | null;
@@ -37,7 +39,19 @@ export interface TagCreateParams {
   isActive?: boolean;
 }
 
-/** Body for updating a tag. Only provided fields are sent. */
+/** Query inputs for reading one tag. */
+export interface TagGetParams {
+  /** Scopes the read to an application; a namespaced read needs it (v2). */
+  applicationId?: string;
+  /** v2 only: lets a namespaced read reach a global (tenant-shared) tag. */
+  includeGlobal?: boolean;
+}
+
+/**
+ * Body for updating a tag. Only provided fields are sent; `null` clears a
+ * nullable field. A tag's application is fixed at creation: sending a
+ * different `applicationId` is answered with 409 `scope_immutable`.
+ */
 export interface TagUpdateParams {
   name?: string;
   slug?: string;
@@ -50,10 +64,18 @@ export interface TagUpdateParams {
   isActive?: boolean;
 }
 
+/** Query inputs for deactivating a tag. */
+export interface TagDeleteParams {
+  /** Scopes the request to an application; a namespaced delete needs it (v2). */
+  applicationId?: string;
+}
+
 /** Filters and paging for the tag list. `query` maps to the server's `q`. */
 export interface TagListParams extends ListOptions {
   applicationId?: string;
   includeShared?: boolean;
+  /** v2 only: lets a namespaced list also return global (tenant-shared) tags. */
+  includeGlobal?: boolean;
   isActive?: boolean;
   parentId?: string;
   query?: string;
@@ -81,118 +103,130 @@ function fromApi(raw: Record<string, unknown>): Tag {
   };
 }
 
-function createToApi(params: TagCreateParams): Record<string, unknown> {
-  const body: Record<string, unknown> = {
-    name: params.name,
-    slug: params.slug,
-    type: params.type,
-  };
-  if (params.applicationId !== undefined) body.application_id = params.applicationId;
-  if (params.description !== undefined) body.description = params.description;
-  if (params.parentId !== undefined) body.parent_id = params.parentId;
-  if (params.vocabularyId !== undefined) body.vocabulary_id = params.vocabularyId;
-  if (params.metadata !== undefined) body.metadata = params.metadata;
-  if (params.isActive !== undefined) body.is_active = params.isActive;
-  return body;
-}
+const WRITE_FIELDS = {
+  name: body("name"),
+  slug: body("slug"),
+  type: body("type"),
+  applicationId: body("application_id"),
+  description: body("description"),
+  parentId: body("parent_id"),
+  vocabularyId: body("vocabulary_id"),
+  metadata: body("metadata"),
+  isActive: body("is_active"),
+} as const;
 
-function updateToApi(params: TagUpdateParams): Record<string, unknown> {
-  const body: Record<string, unknown> = {};
-  if (params.name !== undefined) body.name = params.name;
-  if (params.slug !== undefined) body.slug = params.slug;
-  if (params.type !== undefined) body.type = params.type;
-  if (params.applicationId !== undefined) body.application_id = params.applicationId;
-  if (params.description !== undefined) body.description = params.description;
-  if (params.parentId !== undefined) body.parent_id = params.parentId;
-  if (params.vocabularyId !== undefined) body.vocabulary_id = params.vocabularyId;
-  if (params.metadata !== undefined) body.metadata = params.metadata;
-  if (params.isActive !== undefined) body.is_active = params.isActive;
-  return body;
-}
-
-function listToQuery(params?: TagListParams): Record<string, string> {
-  const query: Record<string, string> = {};
-  if (!params) return query;
-  if (params.applicationId !== undefined) query.application_id = params.applicationId;
-  if (params.includeShared !== undefined) query.include_shared = String(params.includeShared);
-  if (params.isActive !== undefined) query.is_active = String(params.isActive);
-  if (params.parentId !== undefined) query.parent_id = params.parentId;
-  if (params.query !== undefined) query.q = params.query;
-  if (params.slug !== undefined) query.slug = params.slug;
-  if (params.type !== undefined) query.type = params.type;
-  if (params.vocabularyId !== undefined) query.vocabulary_id = params.vocabularyId;
-  if (params.limit !== undefined) query.limit = String(params.limit);
-  if (params.offset !== undefined) query.offset = String(params.offset);
-  return query;
-}
+/** The /tags operations. @internal */
+export const TAG_OPERATIONS = {
+  create: operation<TagCreateParams, Tag>({
+    name: "tags.create",
+    method: "POST",
+    path: "tags",
+    fields: WRITE_FIELDS,
+    paramsRequired: true,
+    success: [201],
+    idempotent: false,
+    read: one(fromApi),
+  }),
+  get: operation<TagGetParams, Tag>({
+    name: "tags.get",
+    method: "GET",
+    path: "tags/{id}",
+    segments: ["id"],
+    fields: { applicationId: query("application_id"), includeGlobal: query("include_global") },
+    success: [200],
+    idempotent: true,
+    read: one(fromApi),
+  }),
+  list: operation<TagListParams, Page<Tag>>({
+    name: "tags.list",
+    method: "GET",
+    path: "tags",
+    fields: {
+      applicationId: query("application_id"),
+      includeShared: query("include_shared"),
+      includeGlobal: query("include_global"),
+      isActive: query("is_active"),
+      parentId: query("parent_id"),
+      query: query("q"),
+      slug: query("slug"),
+      type: query("type"),
+      vocabularyId: query("vocabulary_id"),
+      limit: query("limit"),
+      offset: query("offset"),
+    },
+    success: [200],
+    idempotent: true,
+    read: many(fromApi),
+  }),
+  update: operation<TagUpdateParams, Tag>({
+    name: "tags.update",
+    method: "PATCH",
+    path: "tags/{id}",
+    segments: ["id"],
+    fields: WRITE_FIELDS,
+    paramsRequired: true,
+    success: [200],
+    idempotent: true,
+    read: one(fromApi),
+  }),
+  delete: operation<TagDeleteParams, void>({
+    name: "tags.delete",
+    method: "DELETE",
+    path: "tags/{id}",
+    segments: ["id"],
+    fields: { applicationId: query("application_id") },
+    success: [204],
+    idempotent: true,
+    read: none,
+  }),
+};
 
 /** Accesses the /tags endpoints. Reach it via `client.tags`. */
 export class TagService {
-  constructor(private readonly transport: Transport) {}
+  readonly #caller: Caller;
+
+  /** @internal */
+  constructor(caller: Caller) {
+    this.#caller = caller;
+  }
 
   /**
    * Create a tag (POST /tags). A duplicate (type, slug) for the tenant rejects
    * with a ConflictError.
    */
-  async create(params: TagCreateParams, options?: RequestOptions): Promise<Tag> {
-    return this.transport.one(
-      {
-        method: "POST",
-        path: "tags",
-        body: createToApi(params),
-        options,
-      },
-      fromApi,
-    );
+  create(params: TagCreateParams, options?: RequestOptions | null): Promise<Tag> {
+    // biome-ignore lint/complexity/noArguments: the surplus-argument check reads them (DX-7)
+    return this.#caller.call(TAG_OPERATIONS.create, [params, options], arguments);
   }
 
   /** Retrieve a tag by id (GET /tags/{id}). */
-  async get(id: string, options?: RequestOptions): Promise<Tag> {
-    return this.transport.one(
-      {
-        method: "GET",
-        path: `tags/${encodeURIComponent(id)}`,
-        options,
-      },
-      fromApi,
-    );
+  get(id: string, params?: TagGetParams | null, options?: RequestOptions | null): Promise<Tag> {
+    // biome-ignore lint/complexity/noArguments: the surplus-argument check reads them (DX-7)
+    return this.#caller.call(TAG_OPERATIONS.get, [id, params, options], arguments);
   }
 
   /** List a page of tags (GET /tags). */
-  async list(params?: TagListParams, options?: RequestOptions): Promise<Page<Tag>> {
-    return this.transport.many(
-      {
-        method: "GET",
-        path: "tags",
-        query: listToQuery(params),
-        options,
-      },
-      fromApi,
-    );
+  list(params?: TagListParams | null, options?: RequestOptions | null): Promise<Page<Tag>> {
+    // biome-ignore lint/complexity/noArguments: the surplus-argument check reads them (DX-7)
+    return this.#caller.call(TAG_OPERATIONS.list, [params, options], arguments);
   }
 
   /** Partially update a tag (PATCH /tags/{id}). */
-  async update(id: string, params: TagUpdateParams, options?: RequestOptions): Promise<Tag> {
-    return this.transport.one(
-      {
-        method: "PATCH",
-        path: `tags/${encodeURIComponent(id)}`,
-        body: updateToApi(params),
-        options,
-      },
-      fromApi,
-    );
+  update(id: string, params: TagUpdateParams, options?: RequestOptions | null): Promise<Tag> {
+    // biome-ignore lint/complexity/noArguments: the surplus-argument check reads them (DX-7)
+    return this.#caller.call(TAG_OPERATIONS.update, [id, params, options], arguments);
   }
 
   /**
    * Deactivate a tag (DELETE /tags/{id}). Octonomy treats deletion as
    * deactivation, which cascades to the tag's aliases.
    */
-  async delete(id: string, options?: RequestOptions): Promise<void> {
-    await this.transport.none({
-      method: "DELETE",
-      path: `tags/${encodeURIComponent(id)}`,
-      options,
-    });
+  delete(
+    id: string,
+    params?: TagDeleteParams | null,
+    options?: RequestOptions | null,
+  ): Promise<void> {
+    // biome-ignore lint/complexity/noArguments: the surplus-argument check reads them (DX-7)
+    return this.#caller.call(TAG_OPERATIONS.delete, [id, params, options], arguments);
   }
 }

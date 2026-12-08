@@ -25,11 +25,97 @@ export class OctonomyError extends Error {
   }
 }
 
-/** Thrown when the client is constructed with invalid configuration. */
+/** Why a client configuration was refused. */
+export type ConfigErrorReason =
+  | "not_an_object"
+  | "missing_value"
+  | "invalid_header_value"
+  | "invalid_base_url"
+  | "invalid_api_version"
+  | "invalid_timeout"
+  | "invalid_fetch"
+  | "no_global_fetch"
+  | "unknown_key"
+  | "retired_key"
+  | "browser_runtime";
+
+/** The fields of OctonomyConfigError. */
+export interface ConfigErrorFields {
+  reason: ConfigErrorReason;
+  /** What to change, without the "Fix:" prefix. */
+  fix: string;
+}
+
+/**
+ * Thrown by `new Octonomy(config)` when the configuration is invalid, before
+ * any request is sent. The message describes the defect and never echoes the
+ * token or URL credentials; it ends with the `fix` sentence.
+ */
 export class OctonomyConfigError extends OctonomyError {
-  constructor(message: string) {
-    super(message);
+  /** What was wrong with the configuration. */
+  readonly reason: ConfigErrorReason;
+  /** The corrective action, also the message's closing "Fix:" sentence. */
+  readonly fix: string;
+
+  constructor(problem: string, fields: ConfigErrorFields) {
+    super(`[${fields.reason}] ${problem} Fix: ${fields.fix}`);
     this.name = "OctonomyConfigError";
+    this.reason = fields.reason;
+    this.fix = fields.fix;
+  }
+}
+
+/** Why a call was refused before any request was sent. */
+export type UsageErrorReason =
+  | "namespace_on_v1"
+  | "include_global_on_v1"
+  | "invalid_namespace"
+  | "invalid_header_value"
+  | "invalid_path_segment"
+  | "missing_argument"
+  | "surplus_argument"
+  | "invalid_slot"
+  | "unknown_key"
+  | "request_option_in_params"
+  | "invalid_param_value"
+  | "unserializable_body";
+
+/** The fields of OctonomyUsageError. */
+export interface UsageErrorFields {
+  reason: UsageErrorReason;
+  /** The SDK method that refused, e.g. `"tags.delete"`. */
+  operation: string;
+  /** What to change, without the "Fix:" prefix. */
+  fix: string;
+}
+
+/**
+ * Thrown (as a rejection) when an SDK method is called with input it cannot
+ * send faithfully: a namespace on a v1 client, an unsafe header value, a path
+ * segment such as `..`, a key the method does not declare, an extra positional
+ * argument, or a body JSON cannot encode. Nothing was sent, so nothing changed
+ * on the server. The message never echoes the token.
+ *
+ * These are the SDK's only checks of its own: each one stops a request that
+ * would reach a different endpoint, a different scope, or fail inside `fetch`
+ * with an untyped error. Everything else is left to the server.
+ */
+export class OctonomyUsageError extends OctonomyError {
+  /** What was wrong with the call. */
+  readonly reason: UsageErrorReason;
+  /** The SDK method that refused, e.g. `"tags.delete"`. */
+  readonly operation: string;
+  /** The corrective action, also the message's closing "Fix:" sentence. */
+  readonly fix: string;
+
+  constructor(problem: string, fields: UsageErrorFields) {
+    super(
+      `[${fields.reason}] ${fields.operation}: ${problem} Nothing was sent. Fix: ${fields.fix}`,
+    );
+    this.name = "OctonomyUsageError";
+    this.reason = fields.reason;
+    this.operation = fields.operation;
+    this.fix = fields.fix;
   }
 }
 

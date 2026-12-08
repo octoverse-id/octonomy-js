@@ -70,6 +70,8 @@ export function makeClient(
     baseUrl: "https://octonomy.test",
     token: "test-token",
     tenantId: "tenant-1",
+    // The vendored fixtures are v1 captures; a v2 test passes apiVersion "v2".
+    apiVersion: "v1",
     fetch: fake.fetch,
     ...config,
   });

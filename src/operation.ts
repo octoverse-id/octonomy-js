@@ -1,0 +1,428 @@
+/**
+ * The operation table. Every SDK method is one entry: its HTTP method, path
+ * template, positional path segments, the params keys it declares (with their
+ * wire names), success statuses and idempotency. The public methods stay
+ * hand-written and typed, and each delegates to its entry through `Caller`,
+ * which runs every pre-send check from the entry alone. The key sets, the
+ * docs and the coverage tests read this table, so no list is kept in sync by
+ * hand.
+ *
+ * Each entry lives beside its service in `src/resources/<name>.ts`;
+ * `src/operations.ts` aggregates them into `OPERATIONS`.
+ *
+ * @internal
+ */
+
+import { OctonomyUsageError, type UsageErrorReason } from "./errors";
+import {
+  encodeJson,
+  headerValueDefect,
+  isAbortSignal,
+  isPlainObject,
+  namespaceDefect,
+  pathSegmentDefect,
+  typeOf,
+} from "./guards";
+import type { Page } from "./pagination";
+import { type Namespace, REQUEST_OPTION_KEYS } from "./request";
+import type { PreparedRequest, Transport } from "./transport";
+
+/** The API surface a client targets. */
+export type ApiVersion = "v1" | "v2";
+
+export type HttpMethod = "GET" | "POST" | "PATCH" | "DELETE";
+
+/** Where one params key goes on the wire, and under which name. */
+export interface Field {
+  readonly in: "query" | "body";
+  readonly wire: string;
+}
+
+/** A params key sent as a query parameter. */
+export function query(wire: string): Field {
+  return { in: "query", wire };
+}
+
+/** A params key sent as a JSON body field. */
+export function body(wire: string): Field {
+  return { in: "body", wire };
+}
+
+/**
+ * Exactly one Field per key of a params interface: an interface key missing
+ * here, or a key here the interface lacks, fails to compile.
+ */
+export type Fields<P> = { readonly [K in keyof Required<P>]: Field };
+
+/** Decodes one JSON object from a response into a model. */
+export type Decode<T> = (raw: Record<string, unknown>) => T;
+
+/** How an operation reads its 2xx. */
+export type Reader<R> = (transport: Transport, request: PreparedRequest) => Promise<R>;
+
+/** A single resource under `{data}`. */
+export function one<T>(decode: Decode<T>): Reader<T> {
+  return (transport, request) => transport.one(request, decode);
+}
+
+/** A list under `{data, pagination}`. */
+export function many<T>(decode: Decode<T>): Reader<Page<T>> {
+  return (transport, request) => transport.many(request, decode);
+}
+
+/** A 204 No Content. */
+export const none: Reader<void> = (transport, request) => transport.none(request);
+
+/** One SDK operation. `R` is what the method resolves to. */
+export interface Operation<R> {
+  /** The public method, e.g. `"tags.get"`. */
+  readonly name: string;
+  readonly method: HttpMethod;
+  /** The path under `/api/{v}/`, with `{segment}` placeholders, e.g. `"tags/{id}"`. */
+  readonly path: string;
+  /** The positional path arguments, in path order. */
+  readonly segments: readonly string[];
+  /** The params object's keys and wire names, or null when the method has no params slot. */
+  readonly fields: Readonly<Record<string, Field>> | null;
+  /** True when the params object must be given (a create, an update). */
+  readonly paramsRequired: boolean;
+  /** The statuses that count as success. */
+  readonly success: readonly number[];
+  /** True when sending the same request twice has the effect of sending it once. */
+  readonly idempotent: boolean;
+  readonly read: Reader<R>;
+}
+
+/** Declare an operation whose params object has the interface P. */
+export function operation<P, R>(spec: {
+  name: string;
+  method: HttpMethod;
+  path: string;
+  segments?: readonly string[];
+  fields: Fields<P>;
+  paramsRequired?: boolean;
+  success: readonly number[];
+  idempotent: boolean;
+  read: Reader<R>;
+}): Operation<R> {
+  return {
+    name: spec.name,
+    method: spec.method,
+    path: spec.path,
+    segments: spec.segments ?? [],
+    fields: spec.fields as Readonly<Record<string, Field>>,
+    paramsRequired: spec.paramsRequired ?? false,
+    success: spec.success,
+    idempotent: spec.idempotent,
+    read: spec.read,
+  };
+}
+
+/** Ordinal for an argument position, 1-based, e.g. "argument 3". */
+function argument(position: number): string {
+  return `argument ${position + 1}`;
+}
+
+/** The method's call shape, e.g. `tags.delete(id, params?, options?)`. */
+export function signatureOf(op: Operation<unknown>): string {
+  const parts = [...op.segments];
+  if (op.fields !== null) {
+    parts.push(op.paramsRequired ? "params" : "params?");
+  }
+  parts.push("options?");
+  return `${op.name}(${parts.join(", ")})`;
+}
+
+function usage(
+  op: Operation<unknown>,
+  reason: UsageErrorReason,
+  problem: string,
+  fix: string,
+): OctonomyUsageError {
+  return new OctonomyUsageError(problem, { reason, operation: op.name, fix });
+}
+
+function listKeys(keys: Iterable<string>): string {
+  const sorted = [...keys].sort();
+  return sorted.length === 0 ? "none" : sorted.map((key) => `\`${key}\``).join(", ");
+}
+
+/**
+ * Runs operations for one client: it checks a call's arguments against the
+ * operation's entry, builds the request and hands it to the transport.
+ *
+ * @internal
+ */
+export class Caller {
+  readonly #transport: Transport;
+  readonly #apiVersion: ApiVersion;
+
+  constructor(transport: Transport, apiVersion: ApiVersion) {
+    this.#transport = transport;
+    this.#apiVersion = apiVersion;
+  }
+
+  /**
+   * Check the call and send it. `declared` holds the method's named parameters
+   * in order; `all` is its `arguments`, read only for surplus positions. Always
+   * async, so a refusal arrives as a rejection like every other failure.
+   */
+  async call<R>(
+    op: Operation<R>,
+    declared: readonly unknown[],
+    all: ArrayLike<unknown>,
+  ): Promise<R> {
+    const request = this.prepare(op, declared, all);
+    return op.read(this.#transport, request);
+  }
+
+  /** Check a call's arguments and build its request; throws OctonomyUsageError. */
+  prepare(
+    op: Operation<unknown>,
+    args: readonly unknown[],
+    all: ArrayLike<unknown>,
+  ): PreparedRequest {
+    const paramsAt = op.segments.length;
+    const optionsAt = paramsAt + (op.fields === null ? 0 : 1);
+    for (let i = optionsAt + 1; i < all.length; i++) {
+      if (all[i] !== undefined) {
+        throw usage(
+          op,
+          "surplus_argument",
+          `${argument(i)} is surplus: the method takes ${signatureOf(op)}.`,
+          "pass request options (namespace, signal, actorId, requestId) as the last argument and " +
+            "query or body inputs in the params object.",
+        );
+      }
+    }
+
+    const path = this.buildPath(op, args);
+    const request: PreparedRequest = {
+      operation: op.name,
+      method: op.method,
+      path,
+      label: `${op.method} /api/${this.#apiVersion}/${path}`,
+      query: {},
+      body: undefined,
+      headers: {},
+      signal: undefined,
+    };
+    if (op.fields !== null) {
+      this.applyParams(op, op.fields, args[paramsAt], paramsAt, request);
+    }
+    this.applyOptions(op, args[optionsAt], optionsAt, request);
+    return request;
+  }
+
+  /** Substitute each positional segment into the path, refusing dot segments. */
+  private buildPath(op: Operation<unknown>, args: readonly unknown[]): string {
+    let path = op.path;
+    op.segments.forEach((name, i) => {
+      const value = args[i];
+      if (value === undefined || value === null) {
+        throw usage(
+          op,
+          "missing_argument",
+          `${argument(i)} (\`${name}\`) is missing: the method takes ${signatureOf(op)}.`,
+          `pass the ${name} as ${argument(i)}.`,
+        );
+      }
+      if (typeof value !== "string") {
+        throw usage(
+          op,
+          "invalid_path_segment",
+          `\`${name}\` is ${typeOf(value)}, not a string.`,
+          `pass the ${name} as a string.`,
+        );
+      }
+      const defect = pathSegmentDefect(name, value);
+      if (defect !== null) {
+        throw usage(op, "invalid_path_segment", defect.problem, defect.fix);
+      }
+      path = path.replace(`{${name}}`, encodeURIComponent(value));
+    });
+    return path;
+  }
+
+  private applyParams(
+    op: Operation<unknown>,
+    fields: Readonly<Record<string, Field>>,
+    params: unknown,
+    position: number,
+    request: PreparedRequest,
+  ): void {
+    if (params === undefined || params === null) {
+      if (op.paramsRequired) {
+        throw usage(
+          op,
+          "missing_argument",
+          `${argument(position)} (\`params\`) is missing: the method takes ${signatureOf(op)}.`,
+          `pass the params object as ${argument(position)}.`,
+        );
+      }
+      return;
+    }
+    if (!isPlainObject(params)) {
+      throw usage(
+        op,
+        "invalid_slot",
+        `${argument(position)} (\`params\`) is ${typeOf(params)}, not a plain object.`,
+        "pass an object literal, or undefined.",
+      );
+    }
+    const bodyFields: Record<string, unknown> = {};
+    let hasBody = false;
+    for (const [key, value] of Object.entries(params)) {
+      if (value === undefined) {
+        continue;
+      }
+      const field = Object.hasOwn(fields, key) ? fields[key] : undefined;
+      if (field === undefined) {
+        if (REQUEST_OPTION_KEYS.has(key)) {
+          throw usage(
+            op,
+            "request_option_in_params",
+            `\`${key}\` is a request option, but it is in the params object (${argument(position)}).`,
+            `move \`${key}\` to the options object, the last argument of ${signatureOf(op)}.`,
+          );
+        }
+        throw usage(
+          op,
+          "unknown_key",
+          `the params object has the key \`${key}\`, which ${op.name} does not accept. Accepted ` +
+            `keys: ${listKeys(Object.keys(fields))}.`,
+          `remove \`${key}\`, or check its spelling.`,
+        );
+      }
+      if (key === "includeGlobal" && this.#apiVersion === "v1") {
+        throw usage(
+          op,
+          "include_global_on_v1",
+          "`includeGlobal` needs the v2 API, but this client targets v1.",
+          'use a client with apiVersion "v2" against a server ≥2.0.0.',
+        );
+      }
+      if (field.in === "body") {
+        bodyFields[field.wire] = value;
+        hasBody = true;
+        continue;
+      }
+      if (value === null) {
+        continue;
+      }
+      if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean") {
+        throw usage(
+          op,
+          "invalid_param_value",
+          `\`${key}\` is ${typeOf(value)}; a query parameter must be a string, number or boolean.`,
+          `pass \`${key}\` as a string, number or boolean.`,
+        );
+      }
+      request.query[field.wire] = String(value);
+    }
+    if (hasBody || op.paramsRequired) {
+      request.body = serialize(op, bodyFields);
+    }
+  }
+
+  private applyOptions(
+    op: Operation<unknown>,
+    options: unknown,
+    position: number,
+    request: PreparedRequest,
+  ): void {
+    if (options === undefined || options === null) {
+      return;
+    }
+    if (!isPlainObject(options)) {
+      throw usage(
+        op,
+        "invalid_slot",
+        `${argument(position)} (\`options\`) is ${typeOf(options)}, not a plain object.`,
+        "pass an object literal such as { signal }, or undefined.",
+      );
+    }
+    for (const [key, value] of Object.entries(options)) {
+      if (value === undefined) {
+        continue;
+      }
+      switch (key) {
+        case "actorId":
+          request.headers["X-Actor-ID"] = this.headerValue(op, "actorId", value);
+          break;
+        case "requestId":
+          request.headers["X-Request-ID"] = this.headerValue(op, "requestId", value);
+          break;
+        case "signal":
+          if (!isAbortSignal(value)) {
+            throw usage(
+              op,
+              "invalid_param_value",
+              `\`signal\` is ${typeOf(value)}, not an AbortSignal.`,
+              "pass an AbortSignal, e.g. AbortSignal.timeout(5000).",
+            );
+          }
+          request.signal = value;
+          break;
+        case "namespace":
+          this.applyNamespace(op, value, request);
+          break;
+        default:
+          throw usage(
+            op,
+            "unknown_key",
+            `the options object has the key \`${key}\`, which is not a request option. Accepted ` +
+              `keys: ${listKeys(REQUEST_OPTION_KEYS)}.`,
+            Object.hasOwn(op.fields ?? {}, key)
+              ? `move \`${key}\` to the params object, the argument before options.`
+              : `remove \`${key}\`, or check its spelling.`,
+          );
+      }
+    }
+  }
+
+  private headerValue(op: Operation<unknown>, key: string, value: unknown): string {
+    const defect = headerValueDefect(value);
+    if (defect !== null) {
+      throw usage(
+        op,
+        "invalid_header_value",
+        `\`${key}\` ${defect}; it is sent as an HTTP header, and fetch would change or reject it.`,
+        `pass \`${key}\` as printable ASCII with no surrounding whitespace.`,
+      );
+    }
+    return value as string;
+  }
+
+  private applyNamespace(op: Operation<unknown>, value: unknown, request: PreparedRequest): void {
+    if (this.#apiVersion === "v1") {
+      throw usage(
+        op,
+        "namespace_on_v1",
+        "a namespace needs the v2 API, but this client targets v1, which would refuse it.",
+        'keep the namespace and use a client with apiVersion "v2" against a server ≥2.0.0.',
+      );
+    }
+    const defect = namespaceDefect(value);
+    if (defect !== null) {
+      throw usage(op, "invalid_namespace", defect.problem, defect.fix);
+    }
+    const { type, id } = value as Namespace;
+    request.headers["X-Namespace-Type"] = type;
+    request.headers["X-Namespace-ID"] = id;
+  }
+}
+
+/** Encode a request body, refusing what JSON cannot represent. */
+function serialize(op: Operation<unknown>, fields: Record<string, unknown>): string {
+  const json = encodeJson(fields);
+  if (json === null) {
+    throw usage(
+      op,
+      "unserializable_body",
+      "the request body cannot be encoded as JSON (it holds a cycle or a bigint).",
+      "pass plain JSON values: strings, numbers, booleans, null, arrays and plain objects.",
+    );
+  }
+  return json;
+}

@@ -1,0 +1,15 @@
+/**
+ * Every SDK operation, aggregated from the entries beside each service. The
+ * spec-coverage test and the docs checks read this list.
+ *
+ * @internal
+ */
+
+import type { Operation } from "./operation";
+import { TAG_OPERATIONS } from "./resources/tags";
+import { VOCABULARY_OPERATIONS } from "./resources/vocabularies";
+
+export const OPERATIONS: readonly Operation<unknown>[] = [
+  ...Object.values(VOCABULARY_OPERATIONS),
+  ...Object.values(TAG_OPERATIONS),
+];

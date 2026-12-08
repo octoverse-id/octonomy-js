@@ -2,10 +2,14 @@ export type { OctonomyConfig } from "./client";
 export { Octonomy } from "./client";
 export type {
   ApiErrorFields,
+  ConfigErrorFields,
+  ConfigErrorReason,
   ErrorCodeValue,
   MalformedResponseFields,
   TransportErrorFields,
   TransportErrorReason,
+  UsageErrorFields,
+  UsageErrorReason,
 } from "./errors";
 export {
   ApiError,
@@ -19,6 +23,7 @@ export {
   OctonomyError,
   OctonomyMalformedResponseError,
   OctonomyTransportError,
+  OctonomyUsageError,
   ValidationError,
 } from "./errors";
 export type {
@@ -29,10 +34,14 @@ export type {
   FetchLikeReadResult,
   FetchLikeResponse,
 } from "./fetch";
+export type { ApiVersion } from "./operation";
 export type { ListOptions, Page, Pagination } from "./pagination";
+export type { Namespace, RequestOptions } from "./request";
 export type {
   Tag,
   TagCreateParams,
+  TagDeleteParams,
+  TagGetParams,
   TagListParams,
   TagUpdateParams,
 } from "./resources/tags";
@@ -40,10 +49,11 @@ export { TagService } from "./resources/tags";
 export type {
   Vocabulary,
   VocabularyCreateParams,
+  VocabularyDeleteParams,
+  VocabularyGetParams,
   VocabularyListParams,
   VocabularyUpdateParams,
 } from "./resources/vocabularies";
 export { VocabularyService } from "./resources/vocabularies";
-export type { RequestOptions } from "./transport";
 
 export { VERSION } from "./version";

@@ -6,8 +6,8 @@
 
 The official TypeScript client for [Octonomy](https://github.com/octoverse-id/octonomy) — a
 multi-tenant, multi-application tag management and taxonomy service. A hand-written client
-for the stable REST **v1** API with no runtime dependencies (it uses the platform `fetch`), shipped as
-dual ESM + CJS with full type declarations.
+for the REST API (**v2** by default, **v1** for servers older than 2.0.0) with no runtime dependencies
+(it uses the platform `fetch`), shipped as dual ESM + CJS with full type declarations.
 
 > **Status:** `0.1.0` — early. The transport, auth, error, and pagination foundation plus the
 > **Vocabularies** and **Tags** resources are implemented. The remaining resources are tracked in
@@ -27,7 +27,7 @@ Requires Node.js 22 or later. Works in both ESM (`import`) and CommonJS (`requir
 import { Octonomy, ConflictError } from "@octoverse-id/octonomy";
 
 const client = new Octonomy({
-  baseUrl: "https://octonomy.example.com", // SDK appends /api/v1
+  baseUrl: "https://octonomy.example.com", // SDK appends /api/v2
   token: "svc_live_...",                   // Authorization: Bearer
   tenantId: "acme",                        // X-Tenant-ID
 });
@@ -55,6 +55,12 @@ Every request carries credentials from the constructor config:
 | `Authorization: Bearer <token>` | `token` | Service token (scopes: `tags:read`, `tags:write`, `audit:read`) |
 | `X-Tenant-ID` | `tenantId` | Scopes every request to one tenant |
 | `X-Actor-ID` *(optional)* | `actorId` or per-call `{ actorId }` | Attributes mutations in the audit log |
+| `X-Namespace-Type`, `X-Namespace-ID` *(optional, v2)* | per-call `{ namespace }` | Scopes one request to a namespace in the tenant |
+| `X-Request-ID` *(optional)* | per-call `{ requestId }` | Correlates the call with server logs |
+
+Keep the token in server-side configuration. The client refuses to start where a browser `document`
+exists, since a browser would ship the token to every end user; a jsdom or happy-dom test suite should
+run SDK tests in the `node` environment, or set `allowBrowser: true` in tests only.
 
 ```ts
 await client.tags.update(id, { isActive: false }, { actorId: "svc-catalog" });
@@ -62,11 +68,33 @@ await client.tags.update(id, { isActive: false }, { actorId: "svc-catalog" });
 
 You can also pass:
 
+- `apiVersion`: `"v2"` (the default, for servers 2.0.0 and later) or `"v1"` for an older server.
 - `timeout`: milliseconds allowed for each request, including reading the response body. The default
   is 30000; `0` disables it. For a shorter deadline on one call, pass `{ signal }` in its options.
 - `userAgent`: replaces the default `octonomy-js/<version>`.
 - `fetch`: the `fetch` used for every request, to log, trace or proxy requests. It defaults to the
   global `fetch`.
+
+## Calling methods
+
+Every method takes its path ids first, then one params object for its query or body inputs, then the
+request options last:
+
+```ts
+const scoped = { namespace: { type: "merchant", id: "store-42" } };
+
+await client.tags.get(tagId, { applicationId: "storefront" }, scoped);
+await client.tags.list({ type: "label", includeGlobal: true }, scoped);
+await client.tags.update(tagId, { isActive: false }, { ...scoped, actorId: "svc-catalog" });
+await client.tags.delete(tagId, {}, scoped); // deactivates the tag
+```
+
+A namespace is set per call; there is no client-wide default, so a call that leaves it out reads or
+writes the tenant-wide data. A call the SDK can tell is wrong rejects with `OctonomyUsageError` before
+anything is sent: request options inside the params object, an extra argument (such as
+`tags.delete(id, {}, {}, scoped)`, whose options sit one position too late), a key the method does not
+accept, a namespace or `includeGlobal` on a v1 client, a malformed namespace, or an id of `""`, `.` or
+`..`. Its `reason` names the defect and its `fix` says what to change.
 
 ## Proxies
 
@@ -113,6 +141,10 @@ try {
   }
 }
 ```
+
+A bad config throws `OctonomyConfigError` from the constructor, and a call the SDK can tell is wrong
+rejects with `OctonomyUsageError` before anything is sent. Both carry a `reason` and a `fix`, and
+neither shows your token.
 
 A request that gets no usable response rejects with `OctonomyTransportError`. Its `reason` is
 `network` (with the platform error code, such as `ECONNREFUSED`, in `causeCode`), `timeout` or
