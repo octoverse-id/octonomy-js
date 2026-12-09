@@ -25,12 +25,19 @@ import {
   pathSegmentDefect,
   typeOf,
 } from "./guards";
+import type { HealthStatus } from "./health";
 import { MAX_PAGE_SIZE, type Page, walkPages } from "./pagination";
-import { type Namespace, REQUEST_OPTION_KEYS } from "./request";
+import { type Namespace, REQUEST_OPTION_KEYS, type RequestOptions } from "./request";
 import type { PreparedRequest, Transport } from "./transport";
 
 /** The API surface a client targets. */
 export type ApiVersion = "v1" | "v2";
+
+/**
+ * Where an operation's path is rooted: `"api"` under `/api/{v}/`, `"server"`
+ * at the server root, where the unversioned health probes live.
+ */
+export type Base = "api" | "server";
 
 export type HttpMethod = "GET" | "POST" | "PATCH" | "DELETE";
 
@@ -100,12 +107,17 @@ export function pages<T>(decode: Decode<T>): Reader<Page<T>> {
 /** A 204 No Content. */
 export const none: Reader<void> = (transport, request) => transport.none(request);
 
+/** A health probe's bare `{status}`, the one body without an envelope. */
+export const probe: Reader<HealthStatus> = (transport, request) => transport.probe(request);
+
 /** One SDK operation. `R` is what the method resolves to. */
 export interface Operation<R> {
   /** The public method, e.g. `"tags.get"`. */
   readonly name: string;
   readonly method: HttpMethod;
-  /** The path under `/api/{v}/`, with `{segment}` placeholders, e.g. `"tags/{id}"`. */
+  /** Where `path` is rooted; `"api"` for every operation but the health probes. */
+  readonly base: Base;
+  /** The path under its base, with `{segment}` placeholders, e.g. `"tags/{id}"`. */
   readonly path: string;
   /** The positional path arguments, in path order. */
   readonly segments: readonly string[];
@@ -133,6 +145,8 @@ export interface Operation<R> {
    * it when a write's side effects are unknown.
    */
   readonly reread: string | null;
+  /** The request options the method takes; every other key is refused. */
+  readonly options: ReadonlySet<string>;
   readonly read: Reader<R>;
 }
 
@@ -140,27 +154,33 @@ export interface Operation<R> {
 export function operation<P, R>(spec: {
   name: string;
   method: HttpMethod;
+  base?: Base;
   path: string;
   segments?: readonly string[];
-  fields: Fields<P>;
+  /** Null exactly when the method has no params slot (P is undefined), as for the health probes. */
+  fields: [P] extends [undefined] ? null : Fields<P>;
   paramsRequired?: boolean;
   success: readonly number[];
   idempotent: boolean | ((params: Partial<P>) => boolean);
   reread: string | null;
+  /** Defaults to every request option; the health probes take only `signal`. */
+  options?: readonly (keyof RequestOptions)[];
   read: Reader<R>;
 }): Operation<R> {
   return {
     name: spec.name,
     method: spec.method,
+    base: spec.base ?? "api",
     path: spec.path,
     segments: spec.segments ?? [],
-    fields: spec.fields as Readonly<Record<string, Field>>,
+    fields: spec.fields as Readonly<Record<string, Field>> | null,
     paramsRequired: spec.paramsRequired ?? false,
     success: spec.success,
     // The predicate reads only declared keys; a params object with any other
     // key is refused before the request is sent, so the cast cannot mislead.
     idempotent: spec.idempotent as Operation<R>["idempotent"],
     reread: spec.reread,
+    options: spec.options === undefined ? REQUEST_OPTION_KEYS : new Set(spec.options),
     read: spec.read,
   };
 }
@@ -205,9 +225,10 @@ function listKeys(keys: Iterable<string>): string {
  */
 export class Caller {
   readonly #transport: Transport;
-  readonly #apiVersion: ApiVersion;
+  /** Null for the health client, whose operations are not under /api/{v}. */
+  readonly #apiVersion: ApiVersion | null;
 
-  constructor(transport: Transport, apiVersion: ApiVersion) {
+  constructor(transport: Transport, apiVersion: ApiVersion | null) {
     this.#transport = transport;
     this.#apiVersion = apiVersion;
   }
@@ -280,8 +301,10 @@ export class Caller {
           op,
           "surplus_argument",
           `${argument(i)} is surplus: the method takes ${signatureOf(op)}.`,
-          "pass request options (namespace, signal, actorId, requestId) as the last argument and " +
-            "query or body inputs in the params object.",
+          op.fields === null
+            ? `pass at most ${listKeys(op.options)} in the options object, the last argument.`
+            : `pass request options (${listKeys(op.options)}) as the last argument and query or ` +
+                "body inputs in the params object.",
         );
       }
     }
@@ -290,11 +313,15 @@ export class Caller {
     const request: PreparedRequest = {
       operation: op.name,
       method: op.method,
+      base: op.base,
       path,
       idempotent: idempotentFor(op, args[paramsAt]),
       success: op.success,
       reread: rereadFor(op, args),
-      label: `${op.method} /api/${this.#apiVersion}/${path}`,
+      label:
+        op.base === "server"
+          ? `${op.method} /${path}`
+          : `${op.method} /api/${this.#apiVersion}/${path}`,
       query: {},
       body: undefined,
       headers: {},
@@ -442,6 +469,18 @@ export class Caller {
       if (value === undefined) {
         continue;
       }
+      if (!op.options.has(key)) {
+        throw usage(
+          op,
+          "unknown_key",
+          `the options object has the key \`${key}\`, which ${
+            REQUEST_OPTION_KEYS.has(key) ? `${op.name} does not take` : "is not a request option"
+          }. Accepted keys: ${listKeys(op.options)}.`,
+          Object.hasOwn(op.fields ?? {}, key)
+            ? `move \`${key}\` to the params object, the argument before options.`
+            : `remove \`${key}\`, or check its spelling.`,
+        );
+      }
       switch (key) {
         case "actorId":
           request.headers["X-Actor-ID"] = this.headerValue(op, "actorId", value);
@@ -464,15 +503,8 @@ export class Caller {
           this.applyNamespace(op, value, request);
           break;
         default:
-          throw usage(
-            op,
-            "unknown_key",
-            `the options object has the key \`${key}\`, which is not a request option. Accepted ` +
-              `keys: ${listKeys(REQUEST_OPTION_KEYS)}.`,
-            Object.hasOwn(op.fields ?? {}, key)
-              ? `move \`${key}\` to the params object, the argument before options.`
-              : `remove \`${key}\`, or check its spelling.`,
-          );
+          // op.options holds only request option keys, each handled above.
+          throw new Error(`internal: no handler for the request option ${key}`);
       }
     }
   }

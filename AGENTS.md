@@ -25,7 +25,10 @@ stays a faithful, ergonomic client.
   browser runtime (the bearer token would ship to end users). They throw `OctonomyUsageError` or
   `OctonomyConfigError` before any I/O and never echo the token or URL userinfo. Add a refusal only
   with a named harm of this kind.
-- Every request is tenant-scoped via the `X-Tenant-ID` header; `tenantId` is required config.
+- Every request is tenant-scoped via the `X-Tenant-ID` header; `tenantId` is required config. The
+  one exception is the health probes (`health.live()`, `health.ready()`, `OctonomyHealth`): they go
+  to `{baseUrl}/health/*`, outside `/api/{v}`, with no `Authorization`, `X-Tenant-ID` or
+  `X-Actor-ID`, on a transport that holds no token.
 - `applicationId` is optional on tags and vocabularies (`null` = shared across the tenant) and is
   required for assignments.
 - Tag deletion is **deactivation** on the server, not a hard delete. `delete()` methods call HTTP
@@ -42,8 +45,12 @@ stays a faithful, ergonomic client.
 ## API Client Rules
 
 - One file per resource service (`src/resources/<name>.ts`), reached from a property on `Octonomy`.
+  The health probes are the exception: `OctonomyHealth` in `src/health.ts`, also reached as
+  `Octonomy.health`, on its own credential-free transport.
 - Every method follows one signature rule: path segments positional, in path order; every other
-  query or body input in one params object; `options?: RequestOptions` always last; a params slot
+  query or body input in one params object; `options?: RequestOptions` always last (on the health
+  probes `HealthRequestOptions`, which is `{ signal }` alone: they send no namespace, actor or
+  request id); a params slot
   only when the operation has query or body inputs. All return `Promise`, except the walks (`walk()`,
   `tags.walkAliases()`, `tags.walkResources()`, `tags.walkAuditLogs()`, `resources.walkTags()`,
   `resources.walkAuditLogs()`), each of which returns an `AsyncIterableIterator` over every page of
@@ -56,11 +63,14 @@ stays a faithful, ergonomic client.
   in the entry's `fields` with its wire name and location (`query("application_id")`,
   `body("parent_id")`); the `Fields<P>` type fails to compile when a key is missing.
 - Services read a 2xx only through `Transport.one()` (single resource, unwraps `{data: {...}}`),
-  `many()` (lists, `{data, pagination}` → `Page<T>`) or `none()` (204). None of them returns a raw
-  body; a 2xx missing its envelope throws `OctonomyMalformedResponseError`. Never add a method that
+  `many()` (lists, `{data, pagination}` → `Page<T>`) or `none()` (204); the health probes read the
+  bare `{status}` through `probe()`, the one reader without an envelope, which also answers a
+  non-2xx that carries a `status`. None of them returns a raw body; a 2xx missing its envelope
+  throws `OctonomyMalformedResponseError`. Never add a method that
   hands a service the raw body. `one()` also hands its decoder the status, so an operation with two
   success statuses reports which it got (`assignments.create`: `created` is true on 201, false on
-  200); a 2xx outside an entry's `success` list is `unexpected_status`.
+  200); a 2xx outside an entry's `success` list is `unexpected_status`, except on a health probe,
+  where any 2xx carrying a `status` is ok (CEO-SR10).
 - An entry's `idempotent` is true for a read; a predicate on the params decides it per call where
   resending depends on the input (`assignments.create` is idempotent only when it names `tagId`).
   It sets whether an error is `retryable`, so never mark a write idempotent without that reason.

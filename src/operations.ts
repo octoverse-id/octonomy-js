@@ -5,6 +5,7 @@
  * @internal
  */
 
+import { HEALTH_OPERATIONS } from "./health";
 import type { Operation } from "./operation";
 import { ALIAS_OPERATIONS } from "./resources/aliases";
 import { ASSIGNMENT_OPERATIONS } from "./resources/assignments";
@@ -20,4 +21,5 @@ export const OPERATIONS: readonly Operation<unknown>[] = [
   ...Object.values(ASSIGNMENT_OPERATIONS),
   ...Object.values(RESOURCE_OPERATIONS),
   ...Object.values(AUDIT_LOG_OPERATIONS),
+  ...Object.values(HEALTH_OPERATIONS),
 ];

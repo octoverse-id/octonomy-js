@@ -1,9 +1,11 @@
 # Roadmap
 
-The foundation (transport, auth, errors, pagination) and the **Vocabularies**, **Tags**, **Tag
-aliases** (with slug resolution), **Tag assignments**, **Resource tags** and **Audit logs**
-resources are implemented. The resources below are queued for future work. Each is a self-contained unit that
-follows the established pattern.
+Every REST operation of Octonomy server 3.2.2 is implemented: the foundation (transport, auth,
+errors, pagination), **Vocabularies**, **Tags**, **Tag aliases** (with slug resolution), **Tag
+assignments**, **Resource tags**, **Audit logs** and the **Health** probes. Next comes webhook
+signature verification (`verifyWebhook`), tracked in
+[EPIC #51](https://github.com/octoverse-id/octonomy-js/issues/51). When the server gains an endpoint,
+add it with the recipe below.
 
 ## How to add a resource (the recipe)
 
@@ -24,13 +26,3 @@ Copy `src/resources/tags.ts` (+ `test/tags.test.ts`) as the template, then:
    [`api.md`](api.md)'s tables, and add a `## [Unreleased]` CHANGELOG entry.
 5. Extend `test/integration/` against the harness corpus (`make harness-up && make test-integration`),
    and capture any response the vendored corpus lacks with `make fixtures`.
-
-Each item below is a good single GitHub issue (`feature/<n>-<slug>`).
-
-## Health
-
-Unauthenticated liveness/readiness probes. These live **outside** `/api/v1`, so they need a small
-transport variant (or a dedicated method) that skips the prefix and auth headers.
-
-- `client.health.live()` → GET `/health/live`
-- `client.health.ready()` → GET `/health/ready`

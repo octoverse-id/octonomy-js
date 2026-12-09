@@ -44,6 +44,13 @@ export type {
   FetchLikeReadResult,
   FetchLikeResponse,
 } from "./fetch";
+export type {
+  HealthRequestOptions,
+  HealthState,
+  HealthStatus,
+  OctonomyHealthConfig,
+} from "./health";
+export { OctonomyHealth } from "./health";
 export type { ApiVersion } from "./operation";
 export type { ListOptions, Page, Pagination, WalkOptions } from "./pagination";
 export type { Namespace, RequestOptions } from "./request";
