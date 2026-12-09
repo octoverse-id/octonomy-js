@@ -92,6 +92,25 @@ const ASSIGNMENT: Record<string, Kind> = {
 
 const ASSIGN = { applicationId: "a", resourceType: "product", resourceId: "r" };
 
+const RESOURCE_TAG: Record<string, Kind> = {
+  assignment_id: "string",
+  namespace_type: "namespace",
+  namespace_id: "namespace",
+  assigned_by: "nullable",
+  assigned_at: "date",
+  tag: "object",
+};
+
+const TAG_RESOURCE: Record<string, Kind> = {
+  application_id: "string",
+  namespace_type: "namespace",
+  namespace_id: "namespace",
+  resource_type: "string",
+  resource_id: "string",
+  assigned_by: "nullable",
+  assigned_at: "date",
+};
+
 const PAGINATION: Record<string, Kind> = {
   limit: "count",
   offset: "count",
@@ -267,6 +286,53 @@ for (const version of ["v1", "v2"] as const) {
       label: "data",
       fields: { removed: "count" },
       call: (client) => client.assignments.bulkRemove({ ...ASSIGN, tagIds: ["t"] }),
+    },
+    {
+      name: `${version} resource's tag row`,
+      captured: fixture(`${version}/resources/tags`),
+      version,
+      at: ["data", 0],
+      label: "data[0]",
+      fields: RESOURCE_TAG,
+      call: (client) => client.resources.listTags("product", "r", { applicationId: "a" }),
+    },
+    {
+      name: `${version} resource's tag row's tag`,
+      captured: fixture(`${version}/resources/tags`),
+      version,
+      at: ["data", 1, "tag"],
+      label: "data[1].tag",
+      fields: TAG,
+      call: (client) => client.resources.listTags("product", "r", { applicationId: "a" }),
+    },
+    {
+      name: `${version} tag's resource row`,
+      captured: fixture(`${version}/tags/resources`),
+      version,
+      at: ["data", 0],
+      label: "data[0]",
+      fields: TAG_RESOURCE,
+      call: (client) => client.tags.listResources("t"),
+    },
+    {
+      name: `${version} replace result`,
+      captured: fixture(`${version}/resources/replace`),
+      version,
+      at: ["data"],
+      label: "data",
+      fields: { created: "count", removed: "count" },
+      call: (client) => client.resources.replaceTags("product", "r", { applicationId: "a" }),
+      write: true,
+    },
+    {
+      name: `${version} replace result's tag`,
+      captured: fixture(`${version}/resources/replace`),
+      version,
+      at: ["data", "tags", 0],
+      label: "data.tags[0]",
+      fields: TAG,
+      call: (client) => client.resources.replaceTags("product", "r", { applicationId: "a" }),
+      write: true,
     },
     {
       name: `${version} vocabulary list row`,

@@ -47,9 +47,11 @@ Method names follow one verb rule:
 | `resolve` | Finds the one resource a slug names (`tags.resolve`). |
 | `remove` | Detaches a tag from a resource: `assignments.remove` deletes one assignment. |
 | `bulkAssign`, `bulkRemove` | The batch writes: several tags on one resource in one call. |
+| `replaceTags` | Sets a resource's tags: assigns the tags named and removes every other. |
 
 A method on one resource's sub-collection names it after the verb: `tags.listAliases(tagId)` and
-`tags.walkAliases(tagId)` read the aliases of one tag.
+`tags.walkAliases(tagId)` read the aliases of one tag, `tags.listResources(tagId)` the resources it is
+assigned to, and `resources.listTags(resourceType, resourceId, params)` the tags on one resource.
 
 ## Methods
 
@@ -80,6 +82,11 @@ A method on one resource's sub-collection names it after the verb: `tags.listAli
 | `client.assignments.remove(params, options?)` | DELETE | `/tag-assignments` | body: `applicationId`, `tagId`, `resourceType`, `resourceId`, all required |
 | `client.assignments.bulkAssign(params, options?)` | POST | `/tag-assignments/bulk-assign` | body: `applicationId`, `resourceType`, `resourceId`, `tagIds` → `tag_ids`, `aliasSlugs` → `alias_slugs` (one or both), `assignedBy` |
 | `client.assignments.bulkRemove(params, options?)` | POST | `/tag-assignments/bulk-remove` | body: `applicationId`, `resourceType`, `resourceId`, `tagIds` |
+| `client.tags.listResources(tagId, params?, options?)` | GET | `/tags/{tagId}/resources` | query: `applicationId`, `resourceType` → `resource_type`, `includeGlobal`, `limit`, `offset` |
+| `client.tags.walkResources(tagId, params?, options?)` | GET | `/tags/{tagId}/resources` | query: as `listResources()`, with `pageSize` → `limit` and `startOffset` → `offset` in place of those two; one request per page |
+| `client.resources.listTags(resourceType, resourceId, params, options?)` | GET | `/resources/{resourceType}/{resourceId}/tags` | query: `applicationId` (required), `includeInactive` → `include_inactive`, `type`, `includeGlobal`, `limit`, `offset` |
+| `client.resources.walkTags(resourceType, resourceId, params, options?)` | GET | `/resources/{resourceType}/{resourceId}/tags` | query: as `listTags()`, with `pageSize` → `limit` and `startOffset` → `offset` in place of those two; one request per page |
+| `client.resources.replaceTags(resourceType, resourceId, params, options?)` | POST | `/resources/{resourceType}/{resourceId}/tags` | body: `applicationId`, `tagIds`, `aliasSlugs`, `assignedBy` |
 
 Each camelCase key maps to its snake_case wire name (`applicationId` → `application_id`,
 `includeShared` → `include_shared`); `query` maps to `q`. Query booleans serialize to
@@ -115,6 +122,8 @@ table against the declarations the compiler emits.
 | `tags.delete` | `id: string` | `TagDeleteParams`, optional | `Promise<void>` |
 | `tags.listAliases` | `tagId: string` | `TagAliasesListParams`, optional | `Promise<Page<TagAlias>>` |
 | `tags.walkAliases` | `tagId: string` | `TagAliasesWalkParams`, optional | `AsyncIterableIterator<TagAlias>` |
+| `tags.listResources` | `tagId: string` | `TagResourcesListParams`, optional | `Promise<Page<TagResource>>` |
+| `tags.walkResources` | `tagId: string` | `TagResourcesWalkParams`, optional | `AsyncIterableIterator<TagResource>` |
 | `tags.resolve` | — | `TagResolveParams` | `Promise<TagResolution>` |
 | `aliases.create` | — | `TagAliasCreateParams` | `Promise<TagAlias>` |
 | `aliases.get` | `id: string` | `TagAliasGetParams`, optional | `Promise<TagAlias>` |
@@ -126,6 +135,9 @@ table against the declarations the compiler emits.
 | `assignments.remove` | — | `AssignmentRemoveParams` | `Promise<void>` |
 | `assignments.bulkAssign` | — | `BulkAssignParams` | `Promise<BulkAssignResult>` |
 | `assignments.bulkRemove` | — | `BulkRemoveParams` | `Promise<BulkRemoveResult>` |
+| `resources.listTags` | `resourceType: string`, `resourceId: string` | `ResourceTagsListParams` | `Promise<Page<ResourceTag>>` |
+| `resources.walkTags` | `resourceType: string`, `resourceId: string` | `ResourceTagsWalkParams` | `AsyncIterableIterator<ResourceTag>` |
+| `resources.replaceTags` | `resourceType: string`, `resourceId: string` | `ResourceTagsReplaceParams` | `Promise<ResourceTagsReplaceResult>` |
 
 ## Scoped calls
 
@@ -166,6 +178,11 @@ await client.assignments.create({ ...sku, tagId }, scoped);
 await client.assignments.remove({ ...sku, tagId }, scoped);
 await client.assignments.bulkAssign({ ...sku, tagIds: [tagId], aliasSlugs: ["promo"] }, scoped);
 await client.assignments.bulkRemove({ ...sku, tagIds: [tagId] }, scoped);
+await client.tags.listResources(tagId, app, scoped);
+for await (const resource of client.tags.walkResources(tagId, app, scoped)) console.log(resource.resourceId);
+await client.resources.listTags("product", "sku-42", app, scoped);
+for await (const row of client.resources.walkTags("product", "sku-42", app, scoped)) console.log(row.tag.slug);
+await client.resources.replaceTags("product", "sku-42", { ...app, tagIds: [tagId] }, scoped);
 ```
 
 `tags.resolve` searches the request's scope ladder, most specific first: the namespace with the
@@ -202,7 +219,8 @@ for await (const tag of client.tags.walk({ type: "label" })) {
   passing it back as `startOffset` resumes the walk.
 - **Concurrent writes:** offsets are positions, not bookmarks. A write during a walk can shift later
   pages, so an item may be skipped or yielded twice. Walk with a filter that does not change while
-  it runs, de-duplicate on `id`, or walk while nothing writes. Against a server older than 3.2.1 the
+  it runs, de-duplicate on a unique key (`id`; `assignmentId` for a `ResourceTag`; `resourceType`
+  with `resourceId` for a `TagResource`), or walk while nothing writes. Against a server older than 3.2.1 the
   tags list has no stable order, so a tag walk longer than one page can repeat or miss tags even when
   nothing writes.
 
@@ -272,6 +290,20 @@ Returned by `tags.listAliases`, `tags.walkAliases`, `aliases.create`, `aliases.g
 | `createdAt` | `Date` |
 | `updatedAt` | `Date` |
 
+### `TagResource`
+
+Returned by `tags.listResources`, `tags.walkResources`.
+
+| Field | Type |
+| ----- | ---- |
+| `applicationId` | `string` |
+| `namespaceType` | `string \| null` |
+| `namespaceId` | `string \| null` |
+| `resourceType` | `string` |
+| `resourceId` | `string` |
+| `assignedBy` | `string \| null` |
+| `assignedAt` | `Date` |
+
 ### `TagResolution`
 
 Returned by `tags.resolve`.
@@ -316,6 +348,29 @@ Returned by `assignments.bulkRemove`.
 | ----- | ---- |
 | `removed` | `number` |
 
+### `ResourceTag`
+
+Returned by `resources.listTags`, `resources.walkTags`.
+
+| Field | Type |
+| ----- | ---- |
+| `assignmentId` | `string` |
+| `namespaceType` | `string \| null` |
+| `namespaceId` | `string \| null` |
+| `assignedBy` | `string \| null` |
+| `assignedAt` | `Date` |
+| `tag` | `Tag` |
+
+### `ResourceTagsReplaceResult`
+
+Returned by `resources.replaceTags`.
+
+| Field | Type |
+| ----- | ---- |
+| `created` | `number` |
+| `removed` | `number` |
+| `tags` | `Tag[]` |
+
 ### `Assignment`
 
 Held in `AssignmentCreateResult`, `BulkAssignResult`.
@@ -350,6 +405,10 @@ browser runtime without `allowBrowser: true`). Neither error shows the token or 
   `namespaceId` (both null outside a namespace, and always null on v1).
 - **List:** `Page<T>` = `{ data: T[]; pagination: { limit, offset, count, next, previous } }`.
 - **Delete:** resolves to `void` (deactivation on the server).
+- **Resource tags:** `resources.replaceTags()` resolves to `{ created, removed, tags }`: the counts of
+  assignments made and deleted, and the tags the resource has afterwards in that application and the
+  request's namespace (plain `Tag` models). The spec documents an array of `ResourceTag`; the SDK
+  follows the server.
 - **Assignments:** `create()` resolves to `{ assignment, created }`: `created` is true on the
   server's 201 and false on its 200, when the tag was already on the resource. `remove()` resolves to
   `void`, also when no such assignment existed: the server answers 204 either way. The bulk writes
@@ -391,4 +450,4 @@ and SDK reason with its Fix and retry policy.
 
 ## Not yet implemented
 
-Resource tags, audit logs, and health — see [roadmap.md](roadmap.md).
+Audit logs and health — see [roadmap.md](roadmap.md).

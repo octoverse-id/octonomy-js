@@ -62,7 +62,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   namespace or `includeGlobal` on a v1 client, a malformed namespace (padded, blank, non-ASCII, or
   the reserved type `global`), an unsafe `actorId` or `requestId` header value, an empty, `.` or `..`
   id or one containing `/` (the server decodes `%2F` into a path separator, so the request would reach
-  another route; [#66](https://github.com/octoverse-id/octonomy-js/issues/66)), a missing required argument, and a body JSON cannot encode. The message never shows the token.
+  another route; [#66](https://github.com/octoverse-id/octonomy-js/issues/66)) or a lone UTF-16
+  surrogate (no URL can encode it; [#72](https://github.com/octoverse-id/octonomy-js/issues/72)), a
+  missing required argument, and a body JSON cannot encode. The message never shows the token.
 - `OctonomyConfig.allowBrowser`, and `reason` and `fix` on `OctonomyConfigError`.
 - `docs/migration.md`, the before/after page for moving from 0.1.0.
 - An agent-ready error contract ([#58](https://github.com/octoverse-id/octonomy-js/issues/58)).
@@ -104,6 +106,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   signature, scoped-call and model tables in `docs/api.md`, checked against the declarations.
 - `docs/spec-divergences.md`, recording where the server 3.2.2 differs from its generated specs,
   and the vendored v2 spec `docs/openapi-v2.yaml` beside v1's, both byte-identical to server `v3.2.2`.
+- Resource tags ([#72](https://github.com/octoverse-id/octonomy-js/issues/72)):
+  - `client.resources` (`ResourceService`): `listTags()` and `walkTags()` read the tags on one of
+    your resources, each with its assignment (`ResourceTag`); `replaceTags()` sets them, in one
+    application and the request's namespace, and resolves to `{ created, removed, tags }`. Naming
+    no tags removes them all.
+  - `tags.listResources()` and `tags.walkResources()` read the resources a tag is assigned to
+    (`TagResource`).
 - Tag assignments ([#70](https://github.com/octoverse-id/octonomy-js/issues/70)):
   - `client.assignments` (`AssignmentService`): `create()`, `remove()`, `bulkAssign()` and
     `bulkRemove()`.

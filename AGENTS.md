@@ -18,7 +18,9 @@ stays a faithful, ergonomic client.
   malformed namespace part or an unsafe header value (`fetch` strips padding and cannot encode
   non-Latin-1, so the value sent would differ, or `fetch` would fail with an untyped error); an empty,
   `.` or `..` path segment, or one containing `/` (the URL parser collapses dot segments and the
-  server decodes `%2F` into a separator, either way sending credentials to another endpoint); a surplus positional argument or an undeclared params or options key (a misplaced
+  server decodes `%2F` into a separator, either way sending credentials to another endpoint) or a
+  lone UTF-16 surrogate (`encodeURIComponent` would throw an untyped error); a surplus positional
+  argument or an undeclared params or options key (a misplaced
   `namespace` would send an unscoped request); a `baseUrl` with userinfo, a query or a fragment; a
   browser runtime (the bearer token would ship to end users). They throw `OctonomyUsageError` or
   `OctonomyConfigError` before any I/O and never echo the token or URL userinfo. Add a refusal only
@@ -43,7 +45,8 @@ stays a faithful, ergonomic client.
 - Every method follows one signature rule: path segments positional, in path order; every other
   query or body input in one params object; `options?: RequestOptions` always last; a params slot
   only when the operation has query or body inputs. All return `Promise`, except the walks (`walk()`,
-  `tags.walkAliases()`), each of which returns an `AsyncIterableIterator` over every page of its list.
+  `tags.walkAliases()`, `tags.walkResources()`, `resources.walkTags()`), each of which returns an
+  `AsyncIterableIterator` over every page of its list.
 - Every method is one entry in its service's operation table (`TAG_OPERATIONS`, …, aggregated in
   `src/operations.ts`), built with `operation()` from `src/operation.ts`, and delegates to
   `Caller.call()` (or `Caller.walk()` for a walk), which runs every pre-send check from the entry

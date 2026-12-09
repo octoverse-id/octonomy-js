@@ -60,6 +60,7 @@ The exchanges the vendored corpus lacks, captured by this repository from the sa
 | `js/v2/tag-resolution/no-match` | `tags.resolve` on a slug nothing matches: `validation_error` on `slug`, not a 404. |
 | `js/v2/tag-resolution/type-ambiguous` | `tags.resolve` on a slug naming tags of two types: `validation_error` on `type`. |
 | `js/v2/tag-assignments/remove-missing` | `assignments.remove` of an assignment that does not exist: 204, as for one that does. |
+| `js/v2/resources/replace-empty` | `resources.replaceTags` naming no tags: every tag removed (`created` 0, `removed` 1, `tags` empty). |
 | `js/v2/tag-assignments/bulk-assign-unknown-tag` | `assignments.bulkAssign` naming one unknown tag id: `validation_error` on `tag_ids`, and nothing assigned. |
 
 `ambiguous_resolution` has no capture: on 3.2.2 it is unreachable over HTTP. Without an

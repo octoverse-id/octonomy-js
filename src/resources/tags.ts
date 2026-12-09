@@ -106,6 +106,49 @@ export interface TagListParams extends ListOptions {
  */
 export interface TagWalkParams extends Omit<TagListParams, "limit" | "offset">, WalkOptions {}
 
+/**
+ * One resource a tag is assigned to, returned by `tags.listResources()`: the
+ * assignment, seen from the tag.
+ */
+export interface TagResource {
+  /** The application the assignment belongs to. */
+  applicationId: string;
+  /** The assignment's namespace (v2); null for a global one, and always null on v1. */
+  namespaceType: string | null;
+  /** The namespace id; null when `namespaceType` is null. */
+  namespaceId: string | null;
+  resourceType: string;
+  resourceId: string;
+  /** What the assigning call sent as `assignedBy`; null when it sent none. */
+  assignedBy: string | null;
+  assignedAt: Date;
+}
+
+/**
+ * Filters and paging for the resources a tag is assigned to
+ * (`tags.listResources()`).
+ */
+export interface TagResourcesListParams extends ListOptions {
+  /**
+   * Only the assignments in this application. It also scopes the lookup of the
+   * tag: a tag of another application is not found.
+   */
+  applicationId?: string;
+  /** Only resources of this type. */
+  resourceType?: string;
+  /** v2 only: lets a namespaced call reach a global tag, and its global assignments. */
+  includeGlobal?: boolean;
+}
+
+/**
+ * Filters for walking every resource a tag is assigned to
+ * (`tags.walkResources()`), with `pageSize` and `startOffset` in place of
+ * `limit` and `offset`.
+ */
+export interface TagResourcesWalkParams
+  extends Omit<TagResourcesListParams, "limit" | "offset">,
+    WalkOptions {}
+
 /** Filters and paging for one tag's aliases (`tags.listAliases()`). */
 export interface TagAliasesListParams extends ListOptions {
   applicationId?: string;
@@ -167,7 +210,8 @@ export type TagResolution =
   | { matchedType: "tag"; matchedAlias: null; tag: Tag }
   | { matchedType: "alias"; matchedAlias: TagAlias; tag: Tag };
 
-function fromApi(raw: Raw): Tag {
+/** Decode one tag. @internal */
+export function tagFromApi(raw: Raw): Tag {
   return {
     id: raw.string("id"),
     tenantId: raw.string("tenant_id"),
@@ -199,7 +243,7 @@ function fromApi(raw: Raw): Tag {
 function resolutionFromApi(raw: Raw): TagResolution {
   const matchedType = raw.oneOf("matched_type", ["tag", "alias"]);
   const matchedAlias = raw.nullableChild("matched_alias", aliasFromApi);
-  const tag = raw.child("tag", fromApi);
+  const tag = raw.child("tag", tagFromApi);
   if (matchedType === "tag") {
     if (matchedAlias !== null) {
       throw raw.invalid("matched_alias", 'expected null when matched_type is "tag", got an object');
@@ -211,6 +255,25 @@ function resolutionFromApi(raw: Raw): TagResolution {
   }
   return { matchedType, matchedAlias, tag };
 }
+
+function tagResourceFromApi(raw: Raw): TagResource {
+  return {
+    applicationId: raw.string("application_id"),
+    namespaceType: raw.namespace("namespace_type"),
+    namespaceId: raw.namespace("namespace_id"),
+    resourceType: raw.string("resource_type"),
+    resourceId: raw.string("resource_id"),
+    assignedBy: raw.nullableString("assigned_by"),
+    assignedAt: raw.date("assigned_at"),
+  };
+}
+
+// The filters a tag's resource list and walk share.
+const RESOURCES_FIELDS = {
+  applicationId: query("application_id"),
+  resourceType: query("resource_type"),
+  includeGlobal: query("include_global"),
+} as const;
 
 // The filters a tag's alias list and walk share.
 const ALIASES_FIELDS = {
@@ -256,7 +319,7 @@ export const TAG_OPERATIONS = {
     success: [201],
     idempotent: false,
     reread: "tags.list({ slug, type })",
-    read: one(fromApi),
+    read: one(tagFromApi),
   }),
   get: operation<TagGetParams, Tag>({
     name: "tags.get",
@@ -267,7 +330,7 @@ export const TAG_OPERATIONS = {
     success: [200],
     idempotent: true,
     reread: null,
-    read: one(fromApi),
+    read: one(tagFromApi),
   }),
   list: operation<TagListParams, Page<Tag>>({
     name: "tags.list",
@@ -277,7 +340,7 @@ export const TAG_OPERATIONS = {
     success: [200],
     idempotent: true,
     reread: null,
-    read: many(fromApi),
+    read: many(tagFromApi),
   }),
   walk: operation<TagWalkParams, Page<Tag>>({
     name: "tags.walk",
@@ -287,7 +350,7 @@ export const TAG_OPERATIONS = {
     success: [200],
     idempotent: true,
     reread: null,
-    read: pages(fromApi),
+    read: pages(tagFromApi),
   }),
   update: operation<TagUpdateParams, Tag>({
     name: "tags.update",
@@ -302,7 +365,7 @@ export const TAG_OPERATIONS = {
     success: [200],
     idempotent: false,
     reread: "tags.get({id})",
-    read: one(fromApi),
+    read: one(tagFromApi),
   }),
   delete: operation<TagDeleteParams, void>({
     name: "tags.delete",
@@ -336,6 +399,28 @@ export const TAG_OPERATIONS = {
     idempotent: true,
     reread: null,
     read: pages(aliasFromApi),
+  }),
+  listResources: operation<TagResourcesListParams, Page<TagResource>>({
+    name: "tags.listResources",
+    method: "GET",
+    path: "tags/{tagId}/resources",
+    segments: ["tagId"],
+    fields: { ...RESOURCES_FIELDS, limit: query("limit"), offset: query("offset") },
+    success: [200],
+    idempotent: true,
+    reread: null,
+    read: many(tagResourceFromApi),
+  }),
+  walkResources: operation<TagResourcesWalkParams, Page<TagResource>>({
+    name: "tags.walkResources",
+    method: "GET",
+    path: "tags/{tagId}/resources",
+    segments: ["tagId"],
+    fields: { ...RESOURCES_FIELDS, pageSize: query("limit"), startOffset: query("offset") },
+    success: [200],
+    idempotent: true,
+    reread: null,
+    read: pages(tagResourceFromApi),
   }),
   resolve: operation<TagResolveParams, TagResolution>({
     name: "tags.resolve",
@@ -449,6 +534,35 @@ export class TagService {
   ): AsyncIterableIterator<TagAlias> {
     // biome-ignore lint/complexity/noArguments: the surplus-argument check reads them (DX-7)
     return this.#caller.walk(TAG_OPERATIONS.walkAliases, [tagId, params, options], arguments);
+  }
+
+  /**
+   * List a page of the resources one tag is assigned to
+   * (GET /tags/{tagId}/resources): its assignments in the request's
+   * namespace, and the global ones too with `includeGlobal`. An unknown tag,
+   * or one the call's application or namespace cannot see, rejects with a
+   * NotFoundError.
+   */
+  listResources(
+    tagId: string,
+    params?: TagResourcesListParams | null,
+    options?: RequestOptions | null,
+  ): Promise<Page<TagResource>> {
+    // biome-ignore lint/complexity/noArguments: the surplus-argument check reads them (DX-7)
+    return this.#caller.call(TAG_OPERATIONS.listResources, [tagId, params, options], arguments);
+  }
+
+  /**
+   * Walk every resource one tag is assigned to (GET /tags/{tagId}/resources,
+   * page by page), yielding one at a time, as `walk()` does.
+   */
+  walkResources(
+    tagId: string,
+    params?: TagResourcesWalkParams | null,
+    options?: RequestOptions | null,
+  ): AsyncIterableIterator<TagResource> {
+    // biome-ignore lint/complexity/noArguments: the surplus-argument check reads them (DX-7)
+    return this.#caller.walk(TAG_OPERATIONS.walkResources, [tagId, params, options], arguments);
   }
 
   /**

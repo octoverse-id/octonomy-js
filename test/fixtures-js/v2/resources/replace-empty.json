@@ -1,0 +1,29 @@
+{
+    "request": {
+        "method": "POST",
+        "path": "/api/v2/resources/product/js-capture-replace/tags",
+        "query": {},
+        "credential": "wildcard",
+        "headers": {
+            "X-Tenant-ID": "harness-tenant"
+        },
+        "body": {
+            "application_id": "harness-app",
+            "tag_ids": []
+        }
+    },
+    "response": {
+        "status": 200,
+        "headers": {
+            "Content-Type": "application/json",
+            "X-Request-ID": "req_00000000000000000000000000000008"
+        },
+        "body": {
+            "data": {
+                "created": 0,
+                "removed": 1,
+                "tags": []
+            }
+        }
+    }
+}

@@ -208,6 +208,7 @@ export declare class Octonomy {
     readonly tags: TagService;
     readonly aliases: TagAliasService;
     readonly assignments: AssignmentService;
+    readonly resources: ResourceService;
     constructor(config: OctonomyConfig);
     get apiVersion(): ApiVersion;
 }
@@ -313,6 +314,45 @@ export interface RequestOptions {
 }
 
 export type ResolutionScope = "global" | "merchant";
+
+export declare class ResourceService {
+    #private;
+    listTags(resourceType: string, resourceId: string, params: ResourceTagsListParams, options?: RequestOptions | null): Promise<Page<ResourceTag>>;
+    walkTags(resourceType: string, resourceId: string, params: ResourceTagsWalkParams, options?: RequestOptions | null): AsyncIterableIterator<ResourceTag>;
+    replaceTags(resourceType: string, resourceId: string, params: ResourceTagsReplaceParams, options?: RequestOptions | null): Promise<ResourceTagsReplaceResult>;
+}
+
+export interface ResourceTag {
+    assignmentId: string;
+    namespaceType: string | null;
+    namespaceId: string | null;
+    assignedBy: string | null;
+    assignedAt: Date;
+    tag: Tag;
+}
+
+export interface ResourceTagsListParams extends ListOptions {
+    applicationId: string;
+    includeInactive?: boolean;
+    type?: string;
+    includeGlobal?: boolean;
+}
+
+export interface ResourceTagsReplaceParams {
+    applicationId: string;
+    tagIds?: string[];
+    aliasSlugs?: string[];
+    assignedBy?: string | null;
+}
+
+export interface ResourceTagsReplaceResult {
+    created: number;
+    removed: number;
+    tags: Tag[];
+}
+
+export interface ResourceTagsWalkParams extends Omit<ResourceTagsListParams, "limit" | "offset">, WalkOptions {
+}
 
 export type SideEffects = "none" | "complete" | "unknown";
 
@@ -461,6 +501,25 @@ export interface TagResolveParams {
     includeGlobal?: boolean;
 }
 
+export interface TagResource {
+    applicationId: string;
+    namespaceType: string | null;
+    namespaceId: string | null;
+    resourceType: string;
+    resourceId: string;
+    assignedBy: string | null;
+    assignedAt: Date;
+}
+
+export interface TagResourcesListParams extends ListOptions {
+    applicationId?: string;
+    resourceType?: string;
+    includeGlobal?: boolean;
+}
+
+export interface TagResourcesWalkParams extends Omit<TagResourcesListParams, "limit" | "offset">, WalkOptions {
+}
+
 export declare class TagService {
     #private;
     create(params: TagCreateParams, options?: RequestOptions | null): Promise<Tag>;
@@ -471,6 +530,8 @@ export declare class TagService {
     delete(id: string, params?: TagDeleteParams | null, options?: RequestOptions | null): Promise<void>;
     listAliases(tagId: string, params?: TagAliasesListParams | null, options?: RequestOptions | null): Promise<Page<TagAlias>>;
     walkAliases(tagId: string, params?: TagAliasesWalkParams | null, options?: RequestOptions | null): AsyncIterableIterator<TagAlias>;
+    listResources(tagId: string, params?: TagResourcesListParams | null, options?: RequestOptions | null): Promise<Page<TagResource>>;
+    walkResources(tagId: string, params?: TagResourcesWalkParams | null, options?: RequestOptions | null): AsyncIterableIterator<TagResource>;
     resolve(params: TagResolveParams, options?: RequestOptions | null): Promise<TagResolution>;
 }
 

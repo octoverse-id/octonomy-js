@@ -1,8 +1,9 @@
 # Roadmap
 
 The foundation (transport, auth, errors, pagination) and the **Vocabularies**, **Tags**, **Tag
-aliases** (with slug resolution) and **Tag assignments** resources are implemented. The resources
-below are queued for future work. Each is a self-contained unit that follows the established pattern.
+aliases** (with slug resolution), **Tag assignments** and **Resource tags** resources are
+implemented. The resources below are queued for future work. Each is a self-contained unit that
+follows the established pattern.
 
 ## How to add a resource (the recipe)
 
@@ -25,15 +26,6 @@ Copy `src/resources/tags.ts` (+ `test/tags.test.ts`) as the template, then:
    and capture any response the vendored corpus lacks with `make fixtures`.
 
 Each item below is a good single GitHub issue (`feature/<n>-<slug>`).
-
-## Resource tags
-
-Read or replace the full tag set on a resource. Schemas: `ResourceTag`, `ResourceReplace`,
-`TagResource`.
-
-- `client.resources.listTags(type, id)` → GET `/resources/{resource_type}/{resource_id}/tags`
-- `client.resources.replaceTags(type, id, ...)` → POST `/resources/{resource_type}/{resource_id}/tags`
-- `client.tags.listResources()` → GET `/tags/{tag_id}/resources`
 
 ## Audit logs
 
