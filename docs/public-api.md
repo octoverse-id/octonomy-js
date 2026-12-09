@@ -75,6 +75,52 @@ export declare class AssignmentService {
     bulkRemove(params: BulkRemoveParams, options?: RequestOptions | null): Promise<BulkRemoveResult>;
 }
 
+export type AuditAction = OpenEnum<"tag.created" | "tag.updated" | "tag.deactivated" | "tag_alias.created" | "tag_alias.updated" | "tag_alias.deactivated" | "vocabulary.created" | "vocabulary.updated" | "vocabulary.deactivated" | "assignment.created" | "assignment.removed">;
+
+export type AuditEntityType = OpenEnum<"tag" | "tag_alias" | "vocabulary" | "tag_assignment">;
+
+export interface AuditLog {
+    id: string;
+    tenantId: string;
+    applicationId: string | null;
+    namespaceType: string | null;
+    namespaceId: string | null;
+    action: AuditAction;
+    entityType: AuditEntityType;
+    entityId: string;
+    tagId: string | null;
+    resourceType: string | null;
+    resourceId: string | null;
+    actorId: string | null;
+    requestId: string | null;
+    operationId: string;
+    changes: Record<string, unknown>;
+    metadata: Record<string, unknown>;
+    createdAt: Date;
+}
+
+export interface AuditLogListParams extends ListOptions {
+    actorId?: string;
+    action?: AuditAction;
+    entityType?: AuditEntityType;
+    entityId?: string;
+    applicationId?: string;
+    tagId?: string;
+    resourceType?: string;
+    resourceId?: string;
+    operationId?: string;
+    includeGlobal?: boolean;
+}
+
+export declare class AuditLogService {
+    #private;
+    list(params?: AuditLogListParams | null, options?: RequestOptions | null): Promise<Page<AuditLog>>;
+    walk(params?: AuditLogWalkParams | null, options?: RequestOptions | null): AsyncIterableIterator<AuditLog>;
+}
+
+export interface AuditLogWalkParams extends Omit<AuditLogListParams, "limit" | "offset">, WalkOptions {
+}
+
 export declare class AuthenticationError extends ApiError {
     constructor(message: string, fields: ApiErrorFields);
 }
@@ -209,6 +255,7 @@ export declare class Octonomy {
     readonly aliases: TagAliasService;
     readonly assignments: AssignmentService;
     readonly resources: ResourceService;
+    readonly auditLogs: AuditLogService;
     constructor(config: OctonomyConfig);
     get apiVersion(): ApiVersion;
 }
@@ -315,11 +362,24 @@ export interface RequestOptions {
 
 export type ResolutionScope = "global" | "merchant";
 
+export interface ResourceAuditLogsListParams extends ListOptions {
+    actorId?: string;
+    action?: AuditAction;
+    applicationId?: string;
+    operationId?: string;
+    includeGlobal?: boolean;
+}
+
+export interface ResourceAuditLogsWalkParams extends Omit<ResourceAuditLogsListParams, "limit" | "offset">, WalkOptions {
+}
+
 export declare class ResourceService {
     #private;
     listTags(resourceType: string, resourceId: string, params: ResourceTagsListParams, options?: RequestOptions | null): Promise<Page<ResourceTag>>;
     walkTags(resourceType: string, resourceId: string, params: ResourceTagsWalkParams, options?: RequestOptions | null): AsyncIterableIterator<ResourceTag>;
     replaceTags(resourceType: string, resourceId: string, params: ResourceTagsReplaceParams, options?: RequestOptions | null): Promise<ResourceTagsReplaceResult>;
+    listAuditLogs(resourceType: string, resourceId: string, params?: ResourceAuditLogsListParams | null, options?: RequestOptions | null): Promise<Page<AuditLog>>;
+    walkAuditLogs(resourceType: string, resourceId: string, params?: ResourceAuditLogsWalkParams | null, options?: RequestOptions | null): AsyncIterableIterator<AuditLog>;
 }
 
 export interface ResourceTag {
@@ -450,6 +510,17 @@ export interface TagAliasesListParams extends ListOptions {
 export interface TagAliasesWalkParams extends Omit<TagAliasesListParams, "limit" | "offset">, WalkOptions {
 }
 
+export interface TagAuditLogsListParams extends ListOptions {
+    actorId?: string;
+    action?: AuditAction;
+    applicationId?: string;
+    operationId?: string;
+    includeGlobal?: boolean;
+}
+
+export interface TagAuditLogsWalkParams extends Omit<TagAuditLogsListParams, "limit" | "offset">, WalkOptions {
+}
+
 export interface TagCreateParams {
     name: string;
     slug: string;
@@ -532,6 +603,8 @@ export declare class TagService {
     walkAliases(tagId: string, params?: TagAliasesWalkParams | null, options?: RequestOptions | null): AsyncIterableIterator<TagAlias>;
     listResources(tagId: string, params?: TagResourcesListParams | null, options?: RequestOptions | null): Promise<Page<TagResource>>;
     walkResources(tagId: string, params?: TagResourcesWalkParams | null, options?: RequestOptions | null): AsyncIterableIterator<TagResource>;
+    listAuditLogs(tagId: string, params?: TagAuditLogsListParams | null, options?: RequestOptions | null): Promise<Page<AuditLog>>;
+    walkAuditLogs(tagId: string, params?: TagAuditLogsWalkParams | null, options?: RequestOptions | null): AsyncIterableIterator<AuditLog>;
     resolve(params: TagResolveParams, options?: RequestOptions | null): Promise<TagResolution>;
 }
 

@@ -101,6 +101,26 @@ const RESOURCE_TAG: Record<string, Kind> = {
   tag: "object",
 };
 
+const AUDIT_LOG: Record<string, Kind> = {
+  id: "string",
+  tenant_id: "string",
+  application_id: "nullable",
+  namespace_type: "namespace",
+  namespace_id: "namespace",
+  action: "string",
+  entity_type: "string",
+  entity_id: "string",
+  tag_id: "nullable",
+  resource_type: "nullable",
+  resource_id: "nullable",
+  actor_id: "nullable",
+  request_id: "nullable",
+  operation_id: "string",
+  changes: "object",
+  metadata: "object",
+  created_at: "date",
+};
+
 const TAG_RESOURCE: Record<string, Kind> = {
   application_id: "string",
   namespace_type: "namespace",
@@ -286,6 +306,33 @@ for (const version of ["v1", "v2"] as const) {
       label: "data",
       fields: { removed: "count" },
       call: (client) => client.assignments.bulkRemove({ ...ASSIGN, tagIds: ["t"] }),
+    },
+    {
+      name: `${version} audit-log row`,
+      captured: fixture(`${version}/audit-logs/list`),
+      version,
+      at: ["data", 0],
+      label: "data[0]",
+      fields: AUDIT_LOG,
+      call: (client) => client.auditLogs.list(),
+    },
+    {
+      name: `${version} resource's audit-log row`,
+      captured: fixture(`${version}/resources/audit-logs`),
+      version,
+      at: ["data", 1],
+      label: "data[1]",
+      fields: AUDIT_LOG,
+      call: (client) => client.resources.listAuditLogs("product", "r"),
+    },
+    {
+      name: `${version} tag's audit-log row`,
+      captured: fixture(`${version}/tags/audit-logs`),
+      version,
+      at: ["data", 2],
+      label: "data[2]",
+      fields: AUDIT_LOG,
+      call: (client) => client.tags.listAuditLogs("t"),
     },
     {
       name: `${version} resource's tag row`,

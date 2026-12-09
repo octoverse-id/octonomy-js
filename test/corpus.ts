@@ -17,7 +17,10 @@ export interface Fixture {
     method: string;
     path: string;
     query: Record<string, string>;
-    /** The capture credential, e.g. `wildcard` or `none` for health. */
+    /**
+     * The capture credential: `wildcard`, `read` (a `tags:read`-only token)
+     * or `none` for health.
+     */
     credential: string;
     /** The headers the capture sent besides auth: tenant and namespace pair. */
     headers: Record<string, string>;

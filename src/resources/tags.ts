@@ -3,6 +3,13 @@ import { body, type Caller, many, none, one, operation, pages, query } from "../
 import type { ListOptions, Page, WalkOptions } from "../pagination";
 import type { RequestOptions } from "../request";
 import { aliasFromApi, type TagAlias } from "./aliases";
+import {
+  type AuditLog,
+  auditLogFromApi,
+  SCOPED_AUDIT_FIELDS,
+  type TagAuditLogsListParams,
+  type TagAuditLogsWalkParams,
+} from "./audit-logs";
 
 /**
  * The core tagging unit. A tag with a null `applicationId` is shared across the
@@ -422,6 +429,28 @@ export const TAG_OPERATIONS = {
     reread: null,
     read: pages(tagResourceFromApi),
   }),
+  listAuditLogs: operation<TagAuditLogsListParams, Page<AuditLog>>({
+    name: "tags.listAuditLogs",
+    method: "GET",
+    path: "tags/{tagId}/audit-logs",
+    segments: ["tagId"],
+    fields: { ...SCOPED_AUDIT_FIELDS, limit: query("limit"), offset: query("offset") },
+    success: [200],
+    idempotent: true,
+    reread: null,
+    read: many(auditLogFromApi),
+  }),
+  walkAuditLogs: operation<TagAuditLogsWalkParams, Page<AuditLog>>({
+    name: "tags.walkAuditLogs",
+    method: "GET",
+    path: "tags/{tagId}/audit-logs",
+    segments: ["tagId"],
+    fields: { ...SCOPED_AUDIT_FIELDS, pageSize: query("limit"), startOffset: query("offset") },
+    success: [200],
+    idempotent: true,
+    reread: null,
+    read: pages(auditLogFromApi),
+  }),
   resolve: operation<TagResolveParams, TagResolution>({
     name: "tags.resolve",
     method: "GET",
@@ -563,6 +592,36 @@ export class TagService {
   ): AsyncIterableIterator<TagResource> {
     // biome-ignore lint/complexity/noArguments: the surplus-argument check reads them (DX-7)
     return this.#caller.walk(TAG_OPERATIONS.walkResources, [tagId, params, options], arguments);
+  }
+
+  /**
+   * List a page of one tag's history (GET /tags/{tagId}/audit-logs), newest
+   * first: the rows recorded against the tag, its aliases' and assignments'
+   * included. Needs a token with the `audit:read` scope. The server does not
+   * look the tag up, so a UUID naming no tag lists an empty page; an id that
+   * is not a UUID matches no route and rejects with a NotFoundError.
+   */
+  listAuditLogs(
+    tagId: string,
+    params?: TagAuditLogsListParams | null,
+    options?: RequestOptions | null,
+  ): Promise<Page<AuditLog>> {
+    // biome-ignore lint/complexity/noArguments: the surplus-argument check reads them (DX-7)
+    return this.#caller.call(TAG_OPERATIONS.listAuditLogs, [tagId, params, options], arguments);
+  }
+
+  /**
+   * Walk one tag's whole history (GET /tags/{tagId}/audit-logs, page by
+   * page), newest first, yielding one row at a time, as `auditLogs.walk()`
+   * does.
+   */
+  walkAuditLogs(
+    tagId: string,
+    params?: TagAuditLogsWalkParams | null,
+    options?: RequestOptions | null,
+  ): AsyncIterableIterator<AuditLog> {
+    // biome-ignore lint/complexity/noArguments: the surplus-argument check reads them (DX-7)
+    return this.#caller.walk(TAG_OPERATIONS.walkAuditLogs, [tagId, params, options], arguments);
   }
 
   /**

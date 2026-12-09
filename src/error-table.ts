@@ -122,9 +122,10 @@ const SERVER_ENTRIES: Readonly<Record<ErrorCodeValue, ErrorEntry>> = {
     "forbidden",
     "ForbiddenError",
     "never",
-    "The token lacks the scope this call needs.",
+    "The token lacks the scope this call needs, or a grant for the namespace and application it names.",
     "use a token with the scope the call needs: `tags:read` for reads, `tags:write` for " +
-      "writes, `audit:read` for audit logs.",
+      "writes, `audit:read` for audit logs. A namespaced call also needs a grant for that " +
+      "namespace, and must name the granted `applicationId`.",
   ),
   not_found: entry(
     "server",
@@ -523,7 +524,7 @@ const USAGE_ENTRIES: Readonly<Record<UsageErrorReason, ErrorEntry>> = {
     "request_option_in_params",
     "OctonomyUsageError",
     "never",
-    "`signal`, `namespace`, `actorId` or `requestId` inside the params object.",
+    "`signal`, `namespace`, `actorId` or `requestId` inside the params object of a method that does not declare it (the audit-log lists declare `actorId` as a filter).",
     "move it to the options object, the method's last argument.",
   ),
   invalid_param_value: entry(

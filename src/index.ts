@@ -69,6 +69,18 @@ export type {
 } from "./resources/assignments";
 export { AssignmentService } from "./resources/assignments";
 export type {
+  AuditAction,
+  AuditEntityType,
+  AuditLog,
+  AuditLogListParams,
+  AuditLogWalkParams,
+  ResourceAuditLogsListParams,
+  ResourceAuditLogsWalkParams,
+  TagAuditLogsListParams,
+  TagAuditLogsWalkParams,
+} from "./resources/audit-logs";
+export { AuditLogService } from "./resources/audit-logs";
+export type {
   ResourceTag,
   ResourceTagsListParams,
   ResourceTagsReplaceParams,

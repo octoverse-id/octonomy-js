@@ -1,0 +1,22 @@
+{
+    "request": {
+        "method": "GET",
+        "path": "/api/v2/audit-logs",
+        "query": {
+            "tag_id": "red"
+        },
+        "credential": "wildcard",
+        "headers": {
+            "X-Tenant-ID": "harness-tenant"
+        },
+        "body": null
+    },
+    "response": {
+        "status": 500,
+        "headers": {
+            "Content-Type": "text/html; charset=utf-8",
+            "X-Request-ID": "req_0000000000000000000000000000000a"
+        },
+        "body": "\n<!doctype html>\n<html lang=\"en\">\n<head>\n  <title>Server Error (500)</title>\n</head>\n<body>\n  <h1>Server Error (500)</h1><p></p>\n</body>\n</html>\n"
+    }
+}

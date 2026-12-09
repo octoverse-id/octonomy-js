@@ -1,8 +1,8 @@
 # Roadmap
 
 The foundation (transport, auth, errors, pagination) and the **Vocabularies**, **Tags**, **Tag
-aliases** (with slug resolution), **Tag assignments** and **Resource tags** resources are
-implemented. The resources below are queued for future work. Each is a self-contained unit that
+aliases** (with slug resolution), **Tag assignments**, **Resource tags** and **Audit logs**
+resources are implemented. The resources below are queued for future work. Each is a self-contained unit that
 follows the established pattern.
 
 ## How to add a resource (the recipe)
@@ -26,14 +26,6 @@ Copy `src/resources/tags.ts` (+ `test/tags.test.ts`) as the template, then:
    and capture any response the vendored corpus lacks with `make fixtures`.
 
 Each item below is a good single GitHub issue (`feature/<n>-<slug>`).
-
-## Audit logs
-
-Append-only mutation history (needs the `audit:read` scope). Schema: `AuditLog`.
-
-- `client.auditLogs.list()` → GET `/audit-logs` (with filters)
-- `client.tags.listAuditLogs()` → GET `/tags/{tag_id}/audit-logs`
-- `client.resources.listAuditLogs(type, id)` → GET `/resources/{resource_type}/{resource_id}/audit-logs`
 
 ## Health
 

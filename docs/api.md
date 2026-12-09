@@ -25,7 +25,9 @@ a server older than 2.0.0). Every request carries:
 ## Scopes
 
 Service tokens carry scopes enforced by the server: `tags:read`, `tags:write`, `audit:read`. Read
-methods need `tags:read`; mutating methods need `tags:write`.
+methods need `tags:read`; mutating methods need `tags:write`; the audit-log methods
+(`auditLogs.list()`, `tags.listAuditLogs()`, `resources.listAuditLogs()` and their walks) need
+`audit:read`. A token without the scope a call needs gets a `ForbiddenError`.
 
 ## Signature rule
 
@@ -51,7 +53,9 @@ Method names follow one verb rule:
 
 A method on one resource's sub-collection names it after the verb: `tags.listAliases(tagId)` and
 `tags.walkAliases(tagId)` read the aliases of one tag, `tags.listResources(tagId)` the resources it is
-assigned to, and `resources.listTags(resourceType, resourceId, params)` the tags on one resource.
+assigned to, `resources.listTags(resourceType, resourceId, params)` the tags on one resource, and
+`tags.listAuditLogs(tagId)` and `resources.listAuditLogs(resourceType, resourceId)` the history of
+one tag or resource.
 
 ## Methods
 
@@ -87,6 +91,12 @@ assigned to, and `resources.listTags(resourceType, resourceId, params)` the tags
 | `client.resources.listTags(resourceType, resourceId, params, options?)` | GET | `/resources/{resourceType}/{resourceId}/tags` | query: `applicationId` (required), `includeInactive` → `include_inactive`, `type`, `includeGlobal`, `limit`, `offset` |
 | `client.resources.walkTags(resourceType, resourceId, params, options?)` | GET | `/resources/{resourceType}/{resourceId}/tags` | query: as `listTags()`, with `pageSize` → `limit` and `startOffset` → `offset` in place of those two; one request per page |
 | `client.resources.replaceTags(resourceType, resourceId, params, options?)` | POST | `/resources/{resourceType}/{resourceId}/tags` | body: `applicationId`, `tagIds`, `aliasSlugs`, `assignedBy` |
+| `client.auditLogs.list(params?, options?)` | GET | `/audit-logs` | query: `action`, `actorId` → `actor_id`, `applicationId`, `entityType` → `entity_type`, `entityId` → `entity_id`, `tagId` → `tag_id`, `resourceType`, `resourceId`, `operationId` → `operation_id`, `includeGlobal`, `limit`, `offset` |
+| `client.auditLogs.walk(params?, options?)` | GET | `/audit-logs` | query: as `list()`, with `pageSize` → `limit` and `startOffset` → `offset` in place of those two; one request per page |
+| `client.tags.listAuditLogs(tagId, params?, options?)` | GET | `/tags/{tagId}/audit-logs` | query: `action`, `actorId`, `applicationId`, `operationId`, `includeGlobal`, `limit`, `offset` |
+| `client.tags.walkAuditLogs(tagId, params?, options?)` | GET | `/tags/{tagId}/audit-logs` | query: as `listAuditLogs()`, with `pageSize` → `limit` and `startOffset` → `offset` in place of those two; one request per page |
+| `client.resources.listAuditLogs(resourceType, resourceId, params?, options?)` | GET | `/resources/{resourceType}/{resourceId}/audit-logs` | query: `action`, `actorId`, `applicationId`, `operationId`, `includeGlobal`, `limit`, `offset` |
+| `client.resources.walkAuditLogs(resourceType, resourceId, params?, options?)` | GET | `/resources/{resourceType}/{resourceId}/audit-logs` | query: as `listAuditLogs()`, with `pageSize` → `limit` and `startOffset` → `offset` in place of those two; one request per page |
 
 Each camelCase key maps to its snake_case wire name (`applicationId` → `application_id`,
 `includeShared` → `include_shared`); `query` maps to `q`. Query booleans serialize to
@@ -124,6 +134,8 @@ table against the declarations the compiler emits.
 | `tags.walkAliases` | `tagId: string` | `TagAliasesWalkParams`, optional | `AsyncIterableIterator<TagAlias>` |
 | `tags.listResources` | `tagId: string` | `TagResourcesListParams`, optional | `Promise<Page<TagResource>>` |
 | `tags.walkResources` | `tagId: string` | `TagResourcesWalkParams`, optional | `AsyncIterableIterator<TagResource>` |
+| `tags.listAuditLogs` | `tagId: string` | `TagAuditLogsListParams`, optional | `Promise<Page<AuditLog>>` |
+| `tags.walkAuditLogs` | `tagId: string` | `TagAuditLogsWalkParams`, optional | `AsyncIterableIterator<AuditLog>` |
 | `tags.resolve` | — | `TagResolveParams` | `Promise<TagResolution>` |
 | `aliases.create` | — | `TagAliasCreateParams` | `Promise<TagAlias>` |
 | `aliases.get` | `id: string` | `TagAliasGetParams`, optional | `Promise<TagAlias>` |
@@ -138,6 +150,10 @@ table against the declarations the compiler emits.
 | `resources.listTags` | `resourceType: string`, `resourceId: string` | `ResourceTagsListParams` | `Promise<Page<ResourceTag>>` |
 | `resources.walkTags` | `resourceType: string`, `resourceId: string` | `ResourceTagsWalkParams` | `AsyncIterableIterator<ResourceTag>` |
 | `resources.replaceTags` | `resourceType: string`, `resourceId: string` | `ResourceTagsReplaceParams` | `Promise<ResourceTagsReplaceResult>` |
+| `resources.listAuditLogs` | `resourceType: string`, `resourceId: string` | `ResourceAuditLogsListParams`, optional | `Promise<Page<AuditLog>>` |
+| `resources.walkAuditLogs` | `resourceType: string`, `resourceId: string` | `ResourceAuditLogsWalkParams`, optional | `AsyncIterableIterator<AuditLog>` |
+| `auditLogs.list` | — | `AuditLogListParams`, optional | `Promise<Page<AuditLog>>` |
+| `auditLogs.walk` | — | `AuditLogWalkParams`, optional | `AsyncIterableIterator<AuditLog>` |
 
 ## Scoped calls
 
@@ -183,6 +199,13 @@ for await (const resource of client.tags.walkResources(tagId, app, scoped)) cons
 await client.resources.listTags("product", "sku-42", app, scoped);
 for await (const row of client.resources.walkTags("product", "sku-42", app, scoped)) console.log(row.tag.slug);
 await client.resources.replaceTags("product", "sku-42", { ...app, tagIds: [tagId] }, scoped);
+
+await client.auditLogs.list({ ...app, action: "tag.updated" }, scoped);
+for await (const row of client.auditLogs.walk({ ...app, tagId }, scoped)) console.log(row.action);
+await client.tags.listAuditLogs(tagId, app, scoped);
+for await (const row of client.tags.walkAuditLogs(tagId, app, scoped)) console.log(row.action);
+await client.resources.listAuditLogs("product", "sku-42", app, scoped);
+for await (const row of client.resources.walkAuditLogs("product", "sku-42", app, scoped)) console.log(row.action);
 ```
 
 `tags.resolve` searches the request's scope ladder, most specific first: the namespace with the
@@ -304,6 +327,30 @@ Returned by `tags.listResources`, `tags.walkResources`.
 | `assignedBy` | `string \| null` |
 | `assignedAt` | `Date` |
 
+### `AuditLog`
+
+Returned by `tags.listAuditLogs`, `tags.walkAuditLogs`, `resources.listAuditLogs`, `resources.walkAuditLogs`, `auditLogs.list`, `auditLogs.walk`.
+
+| Field | Type |
+| ----- | ---- |
+| `id` | `string` |
+| `tenantId` | `string` |
+| `applicationId` | `string \| null` |
+| `namespaceType` | `string \| null` |
+| `namespaceId` | `string \| null` |
+| `action` | `AuditAction` |
+| `entityType` | `AuditEntityType` |
+| `entityId` | `string` |
+| `tagId` | `string \| null` |
+| `resourceType` | `string \| null` |
+| `resourceId` | `string \| null` |
+| `actorId` | `string \| null` |
+| `requestId` | `string \| null` |
+| `operationId` | `string` |
+| `changes` | `Record<string, unknown>` |
+| `metadata` | `Record<string, unknown>` |
+| `createdAt` | `Date` |
+
 ### `TagResolution`
 
 Returned by `tags.resolve`.
@@ -414,6 +461,13 @@ browser runtime without `allowBrowser: true`). Neither error shows the token or 
   `void`, also when no such assignment existed: the server answers 204 either way. The bulk writes
   resolve to their counts (`BulkAssignResult`, `BulkRemoveResult`); the spec documents an array and
   no body, and the SDK follows the server ([spec-divergences.md](spec-divergences.md)).
+- **Audit logs:** `AuditLog` rows, newest first. `action` and `entityType` are open: a value a newer
+  server adds decodes as a plain string. Filters match exactly; `tagId` and `operationId` must be
+  UUIDs, since on 3.2.2 any other value answers HTTP 500 ([spec-divergences.md](spec-divergences.md)).
+  A namespaced read must name its `applicationId`, and with `includeGlobal` adds that application's
+  global rows only: rows with no application never appear in it. `changes` and `metadata` are plain objects, as the server
+  recorded them. The `actorId` filter matches the recorded actor (`AuditLog.actorId`); it is not the
+  `actorId` request option, which sends `X-Actor-ID` for the call itself, and a call may set both.
 - **Errors:** `{ error: { code, message, details, request_id } }` → a typed `ApiError` subclass.
 - **Malformed 2xx:** a success response missing its `{data}` / `{data, pagination}` envelope throws
   `OctonomyMalformedResponseError` (`statusCode`, `requestId` from the `X-Request-ID` header) instead
@@ -450,4 +504,4 @@ and SDK reason with its Fix and retry policy.
 
 ## Not yet implemented
 
-Audit logs and health — see [roadmap.md](roadmap.md).
+Health — see [roadmap.md](roadmap.md).

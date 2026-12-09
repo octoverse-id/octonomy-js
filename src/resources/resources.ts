@@ -2,6 +2,13 @@ import type { Raw } from "../decode";
 import { body, type Caller, many, one, operation, pages, query } from "../operation";
 import type { ListOptions, Page, WalkOptions } from "../pagination";
 import type { RequestOptions } from "../request";
+import {
+  type AuditLog,
+  auditLogFromApi,
+  type ResourceAuditLogsListParams,
+  type ResourceAuditLogsWalkParams,
+  SCOPED_AUDIT_FIELDS,
+} from "./audit-logs";
 import { type Tag, tagFromApi } from "./tags";
 
 /**
@@ -149,11 +156,33 @@ export const RESOURCE_OPERATIONS = {
       "resources.walkTags({resourceType}, {resourceId}, { applicationId, includeInactive: true })",
     read: one(replaceResultFromApi),
   }),
+  listAuditLogs: operation<ResourceAuditLogsListParams, Page<AuditLog>>({
+    name: "resources.listAuditLogs",
+    method: "GET",
+    path: "resources/{resourceType}/{resourceId}/audit-logs",
+    segments: SEGMENTS,
+    fields: { ...SCOPED_AUDIT_FIELDS, limit: query("limit"), offset: query("offset") },
+    success: [200],
+    idempotent: true,
+    reread: null,
+    read: many(auditLogFromApi),
+  }),
+  walkAuditLogs: operation<ResourceAuditLogsWalkParams, Page<AuditLog>>({
+    name: "resources.walkAuditLogs",
+    method: "GET",
+    path: "resources/{resourceType}/{resourceId}/audit-logs",
+    segments: SEGMENTS,
+    fields: { ...SCOPED_AUDIT_FIELDS, pageSize: query("limit"), startOffset: query("offset") },
+    success: [200],
+    idempotent: true,
+    reread: null,
+    read: pages(auditLogFromApi),
+  }),
 };
 
 /**
  * Reads and sets the tags on one of the caller's resources, named by its type
- * and id. Reach it via `client.resources`.
+ * and id, and reads its history. Reach it via `client.resources`.
  */
 export class ResourceService {
   readonly #caller: Caller;
@@ -223,6 +252,45 @@ export class ResourceService {
   ): Promise<ResourceTagsReplaceResult> {
     return this.#caller.call(
       RESOURCE_OPERATIONS.replaceTags,
+      [resourceType, resourceId, params, options],
+      // biome-ignore lint/complexity/noArguments: the surplus-argument check reads them (DX-7)
+      arguments,
+    );
+  }
+
+  /**
+   * List a page of one resource's history
+   * (GET /resources/{resourceType}/{resourceId}/audit-logs), newest first:
+   * the assignments made and removed on it. Needs a token with the
+   * `audit:read` scope. A resource with no history is an empty page.
+   */
+  listAuditLogs(
+    resourceType: string,
+    resourceId: string,
+    params?: ResourceAuditLogsListParams | null,
+    options?: RequestOptions | null,
+  ): Promise<Page<AuditLog>> {
+    return this.#caller.call(
+      RESOURCE_OPERATIONS.listAuditLogs,
+      [resourceType, resourceId, params, options],
+      // biome-ignore lint/complexity/noArguments: the surplus-argument check reads them (DX-7)
+      arguments,
+    );
+  }
+
+  /**
+   * Walk one resource's whole history
+   * (GET /resources/{resourceType}/{resourceId}/audit-logs, page by page),
+   * newest first, yielding one row at a time, as `auditLogs.walk()` does.
+   */
+  walkAuditLogs(
+    resourceType: string,
+    resourceId: string,
+    params?: ResourceAuditLogsWalkParams | null,
+    options?: RequestOptions | null,
+  ): AsyncIterableIterator<AuditLog> {
+    return this.#caller.walk(
+      RESOURCE_OPERATIONS.walkAuditLogs,
       [resourceType, resourceId, params, options],
       // biome-ignore lint/complexity/noArguments: the surplus-argument check reads them (DX-7)
       arguments,
