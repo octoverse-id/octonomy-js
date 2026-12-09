@@ -17,8 +17,8 @@ stays a faithful, ergonomic client.
   older than 2.0.0 ignores namespace headers, so a namespaced write would land tenant-wide); a
   malformed namespace part or an unsafe header value (`fetch` strips padding and cannot encode
   non-Latin-1, so the value sent would differ, or `fetch` would fail with an untyped error); an empty,
-  `.` or `..` path segment (the URL parser collapses dot segments, sending credentials to another
-  endpoint); a surplus positional argument or an undeclared params or options key (a misplaced
+  `.` or `..` path segment, or one containing `/` (the URL parser collapses dot segments and the
+  server decodes `%2F` into a separator, either way sending credentials to another endpoint); a surplus positional argument or an undeclared params or options key (a misplaced
   `namespace` would send an unscoped request); a `baseUrl` with userinfo, a query or a fragment; a
   browser runtime (the bearer token would ship to end users). They throw `OctonomyUsageError` or
   `OctonomyConfigError` before any I/O and never echo the token or URL userinfo. Add a refusal only
@@ -113,6 +113,13 @@ stays a faithful, ergonomic client.
   upstream commit.
 - Test platform behavior (sockets, a body that stalls, a closed port) against a local
   `http.createServer` on `127.0.0.1:0`, and timeouts with Vitest fake timers.
+- A resource also gets integration tests in `test/integration/`, run against a real Octonomy by
+  `make harness-up && make test-integration` (skipped without a harness). They read the corpus the
+  harness seeds with exact counts, so a test that writes does it in a namespace of its own
+  (`freshNamespace()`). A response the vendored corpus lacks is captured, never written: add it to
+  `scripts/capture-fixtures.ts` (raw `fetch`, never the SDK), run `make fixtures`, and replay it as
+  `fixture("js/<name>")`. `test/fixtures-js/` is regenerated, never edited; `test/corpus.test.ts`
+  pins it to its manifest.
 - Cover success paths, the `{data, pagination}` list envelope + camelCase mapping, and error→class
   mapping (404 → `NotFoundError`, 409 → `ConflictError`, 400 → `ValidationError`).
 
@@ -120,7 +127,7 @@ stays a faithful, ergonomic client.
 
 - Run `make check` before pushing and `make release-check` before a release. A change to what the
   package ships, to `publish.yml` or to a release script also runs `make package-check`,
-  `make release-tooling-check` and `make actionlint`; each release script's documented exit codes
+  `make release-tooling-check`, `make actionlint` and `make shellcheck`; each release script's documented exit codes
   are tested in `scripts/release-tooling-test.sh`.
 - Keep the README quickstart, `examples/quickstart.ts`, and `package.json`/`Makefile` scripts current
   with the public API.

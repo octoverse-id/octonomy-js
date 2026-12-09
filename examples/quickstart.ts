@@ -5,15 +5,19 @@
  * The client targets the v2 API (a server ≥2.0.0); add `apiVersion: "v1"`
  * to the config for an older server.
  *
- * Run it against a local Octonomy instance:
+ * Run it against a throwaway local Octonomy in Docker (`make quickstart`, which
+ * boots the dev server unless one is running), or against your own server:
  *
  *   OCTONOMY_BASE_URL=http://localhost:8000 \
  *   OCTONOMY_TOKEN=svc_... \
  *   OCTONOMY_TENANT_ID=acme \
- *   npx tsx examples/quickstart.ts
+ *   npx --no-install tsx examples/quickstart.ts
+ *
+ * It can run any number of times: it reuses the vocabulary and the tag it
+ * created before.
  */
 
-import { ConflictError, isApiError, Octonomy } from "../src";
+import { ConflictError, isApiError, Octonomy, type Vocabulary } from "../src";
 
 function env(key: string, fallback: string): string {
   const value = process.env[key];
@@ -28,8 +32,8 @@ async function main(): Promise<void> {
     actorId: "quickstart-example",
   });
 
-  const vocab = await client.vocabularies.create({ name: "Labels", slug: "labels" });
-  console.log(`created vocabulary ${vocab.name} (${vocab.id})`);
+  const vocab = await labelsVocabulary(client);
+  console.log(`using vocabulary ${vocab.name} (${vocab.id})`);
 
   try {
     const tag = await client.tags.create({
@@ -56,6 +60,22 @@ async function main(): Promise<void> {
     total += 1;
   }
   console.log(`tenant has ${total} label tag(s) in all`);
+}
+
+/** Create the "labels" vocabulary, or read the one an earlier run created. */
+async function labelsVocabulary(client: Octonomy): Promise<Vocabulary> {
+  try {
+    return await client.vocabularies.create({ name: "Labels", slug: "labels" });
+  } catch (error) {
+    if (!(error instanceof ConflictError)) {
+      throw error;
+    }
+    const existing = (await client.vocabularies.list({ slug: "labels" })).data[0];
+    if (existing === undefined) {
+      throw error;
+    }
+    return existing;
+  }
 }
 
 main().catch((error: unknown) => {

@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import type { RequestOptions } from "../src";
-import { isSourced, vendored } from "./corpus";
+import { captured, isSourced, vendored } from "./corpus";
 import {
   expectCapturedRequest,
   type Fixture,
@@ -93,6 +93,48 @@ describe("the vendored-file manifest (test/vendored.json)", () => {
       expect(captured.request.headers["X-Tenant-ID"]).toMatch(/^harness-(other-)?tenant$/);
     }
   });
+});
+
+// The extension this repository captures itself (make fixtures): the exchanges
+// the vendored corpus lacks. It is regenerated, never edited: an edit to a
+// fixture fails here unless its manifest entry was edited too, and CI's
+// integration job re-captures it and requires the committed bytes.
+describe("the JS-captured extension (test/fixtures-js/manifest.json)", () => {
+  const extension = captured();
+
+  it.each(Object.entries(extension.fixtures))("pins %s to its sha256", (path, digest) => {
+    const actual = createHash("sha256")
+      .update(readFileSync(`${ROOT}test/fixtures-js/${path}`))
+      .digest("hex");
+
+    expect(`sha256:${actual}`).toBe(digest);
+  });
+
+  it("lists every captured file and nothing else", () => {
+    const onDisk = filesUnder("test/fixtures-js")
+      .filter((path) => path !== "test/fixtures-js/manifest.json")
+      .map((path) => path.slice("test/fixtures-js/".length));
+
+    expect(Object.keys(extension.fixtures).sort()).toEqual(onDisk);
+  });
+
+  it("was captured from the server release the vendored corpus pins", () => {
+    expect(extension.server.image).toBe(manifest.server.image);
+    expect(extension.server.version).toBe(manifest.server.version);
+    expect(extension.generator).toBe("scripts/capture-fixtures.ts");
+  });
+
+  it.each(Object.keys(extension.fixtures).map((path) => `js/${path.slice(0, -".json".length)}`))(
+    "reads %s as a request/response pair",
+    (name) => {
+      const pair = fixture(name);
+
+      expect(pair.request.method).toMatch(/^(GET|POST|PUT|PATCH|DELETE)$/);
+      expect(pair.request.path).toMatch(/^\/(api\/v[12]|health)\//);
+      expect(pair.request.headers["X-Tenant-ID"]).toBe("harness-tenant");
+      expect(Number.isInteger(pair.response.status)).toBe(true);
+    },
+  );
 });
 
 describe("the sources of a 2xx reply (ENG-24, ENG-47)", () => {

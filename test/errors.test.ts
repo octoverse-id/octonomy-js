@@ -20,7 +20,7 @@ import {
   VERSION,
 } from "../src";
 import { ERROR_TABLE, type ErrorEntry, type RetryPolicy } from "../src/error-table";
-import { makeClient } from "./helpers";
+import { fixture, makeClient, replay } from "./helpers";
 
 const token = "svc_secret_token_9c1e";
 
@@ -122,6 +122,64 @@ describe("server codes", () => {
     expect(error.fix).toContain("Keep the namespace");
     expect(error.fix).not.toMatch(/apiVersion: "v1"/);
     expect(error.retryable).toBe(false);
+  });
+});
+
+// The same mapping, from responses captured off Octonomy 3.2.2 (make fixtures,
+// test/fixtures-js/) rather than built envelopes: the codes the vendored corpus
+// has no capture of, and the 404 a server without the route answers.
+describe("captured from the server", () => {
+  it("maps namespace_invalid to ValidationError with the server's details", async () => {
+    const pair = fixture("js/v2/errors/namespace-invalid");
+    const server = makeClient([replay(pair)], { apiVersion: "v2" });
+
+    const error = (await caught(
+      server.client.tags.list({}, { namespace: { type: "merchant", id: "store-42" } }),
+    )) as ValidationError;
+
+    expect(error).toBeInstanceOf(ValidationError);
+    expect(error.code).toBe("namespace_invalid");
+    expect(error.statusCode).toBe(400);
+    expect(error.serverMessage).toBe("X-Namespace-Type requires X-Namespace-ID.");
+    expect(error.details).toEqual({
+      "X-Namespace-ID": ["This header is required when a namespace type is sent."],
+    });
+    expect(error.requestId).toBe(pair.response.headers["X-Request-ID"]);
+  });
+
+  it("maps scope_immutable to ConflictError: nothing changed, re-create instead", async () => {
+    const server = makeClient([replay(fixture("js/v2/errors/scope-immutable"))], {
+      apiVersion: "v2",
+    });
+
+    const error = (await caught(
+      server.client.tags.update("tag_1", { name: "N" }),
+    )) as ConflictError;
+
+    expect(error).toBeInstanceOf(ConflictError);
+    expect(isApiError(error, "scope_immutable")).toBe(true);
+    expect(error.statusCode).toBe(409);
+    expect(error.details).toEqual({
+      application_id: ["This field is immutable; re-create the row in the target scope."],
+    });
+    expect(error.sideEffects).toBe("none");
+    expect(error.retryable).toBe(false);
+  });
+
+  it("maps the unknown-route 404 page by status, with the request id and the v2 hint", async () => {
+    const pair = fixture("js/v2/errors/unknown-route");
+    expect(pair.response.headers["Content-Type"]).toMatch(/^text\/html/);
+    const server = makeClient([replay(pair)], { apiVersion: "v2" });
+
+    const error = (await caught(server.client.tags.get("tag_1"))) as NotFoundError;
+
+    expect(error).toBeInstanceOf(NotFoundError);
+    expect(error.code).toBe("not_found");
+    expect(error.serverMessage).toBeNull();
+    expect(error.requestId).toBe(pair.response.headers["X-Request-ID"]);
+    expect(error.message).toContain("HTTP 404 without an Octonomy error envelope");
+    expect(error.message).not.toContain("<html");
+    expect(error.fix).toContain('use `apiVersion: "v1"` with it');
   });
 });
 

@@ -44,7 +44,9 @@ try {
 }
 ```
 
-A complete, runnable program lives in [`examples/quickstart.ts`](examples/quickstart.ts).
+A complete, runnable program lives in [`examples/quickstart.ts`](examples/quickstart.ts). With Docker,
+`make quickstart` runs it against a throwaway local Octonomy (see
+[`docs/development.md`](docs/development.md#a-real-octonomy-in-docker)).
 
 ## Authentication and tenant scope
 
@@ -214,6 +216,7 @@ as `startOffset` to resume. [`docs/api.md`](docs/api.md#walking-every-page) has 
 npm test            # vitest
 npm run check       # biome + tsc + vitest
 npm run build       # tsup -> dual ESM + CJS + .d.ts
+make quickstart     # run examples/quickstart.ts against a local Octonomy in Docker
 make help           # list all targets
 ```
 

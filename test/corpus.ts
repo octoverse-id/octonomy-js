@@ -8,7 +8,10 @@ import { readFileSync } from "node:fs";
 
 /** A request/response pair captured from a real server (test/fixtures/README.md). */
 export interface Fixture {
-  /** Its path under test/fixtures/, without `.json`, e.g. `v2/tags/get`. */
+  /**
+   * Its name: the path under test/fixtures/ without `.json` (`v2/tags/get`),
+   * or `js/` and the path under test/fixtures-js/ (`js/v2/errors/scope-immutable`).
+   */
   name: string;
   request: {
     method: string;
@@ -23,6 +26,7 @@ export interface Fixture {
   response: {
     status: number;
     headers: Record<string, string>;
+    /** The decoded JSON, the text of a body that is not JSON, or null for none. */
     body: unknown;
   };
 }
@@ -61,25 +65,29 @@ export function isSourced(value: unknown): value is Reply {
   return typeof value === "object" && value !== null && REPLIES.has(value);
 }
 
-/** Load a captured fixture by name, e.g. `fixture("v2/tags/get")`. */
+/**
+ * Load a captured fixture by name: `fixture("v2/tags/get")` from octonomy-php's
+ * vendored corpus, `fixture("js/v2/errors/scope-immutable")` from the
+ * extension this repository captures itself (make fixtures).
+ */
 export function fixture(name: string): Fixture {
-  const file = new URL(`./fixtures/${name}.json`, import.meta.url);
+  const path = name.startsWith("js/") ? `fixtures-js/${name.slice(3)}` : `fixtures/${name}`;
+  const file = new URL(`./${path}.json`, import.meta.url);
   const parsed = JSON.parse(readFileSync(file, "utf8")) as Omit<Fixture, "name">;
   return { name, ...parsed };
 }
 
 /**
- * Replay a fixture's response as the JSON text the server sent (no body for a
- * 204), so the SDK decodes it as it would off the wire.
+ * Replay a fixture's response as the text the server sent (no body for a 204),
+ * so the SDK decodes it as it would off the wire: a JSON body as its JSON text,
+ * any other (the unknown-route 404's HTML page) as recorded.
  */
 export function replay(captured: Fixture): Reply {
   const { status, headers, body } = captured.response;
-  return reply(
-    `fixture ${captured.name}`,
-    status,
-    headers,
-    body === null ? null : JSON.stringify(body),
-  );
+  const json = (headers["Content-Type"] ?? "").startsWith("application/json");
+  const text =
+    body === null ? null : !json && typeof body === "string" ? body : JSON.stringify(body);
+  return reply(`fixture ${captured.name}`, status, headers, text);
 }
 
 interface ResponseVector {
@@ -194,5 +202,16 @@ export function vendored(): {
   files: Record<string, VendoredFile>;
 } {
   const file = new URL("./vendored.json", import.meta.url);
+  return JSON.parse(readFileSync(file, "utf8"));
+}
+
+/** The manifest of the JS-owned extension (test/fixtures-js/manifest.json). */
+export function captured(): {
+  server: { version: string; image: string };
+  generator: string;
+  /** Each fixture's path under test/fixtures-js/, to `sha256:<hex>`. */
+  fixtures: Record<string, string>;
+} {
+  const file = new URL("./fixtures-js/manifest.json", import.meta.url);
   return JSON.parse(readFileSync(file, "utf8"));
 }

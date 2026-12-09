@@ -9,6 +9,7 @@
       "!**/docs/openapi.yaml",
       "!**/docs/openapi-v2.yaml",
       "!**/test/fixtures",
+      "!**/test/fixtures-js",
       "!**/test/vectors"
     ]
   },

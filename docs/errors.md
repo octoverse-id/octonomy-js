@@ -423,7 +423,7 @@ request also carry `context` (the request, never the token, headers or body), `s
 ### `invalid_path_segment`
 
 - **Class:** `OctonomyUsageError`
-- **Meaning:** An id is not a string, or is empty, `.` or `..`, which would change the request path.
+- **Meaning:** An id is not a string, is empty, `.` or `..`, or contains `/`, any of which would change the request path.
 - **Fix:** Pass the id of an existing row.
 - **Retryable:** never: resending unchanged fails the same way.
 
