@@ -24,7 +24,9 @@ stays a faithful, ergonomic client.
   `namespace` would send an unscoped request); a `baseUrl` with userinfo, a query or a fragment; a
   browser runtime (the bearer token would ship to end users). They throw `OctonomyUsageError` or
   `OctonomyConfigError` before any I/O and never echo the token or URL userinfo. Add a refusal only
-  with a named harm of this kind.
+  with a named harm of this kind. `verifyWebhook`'s refusals (an empty secret, which anyone could
+  sign with; a `rawBody` that is not the bytes received, which could never verify) are the same kind,
+  and never echo the secret.
 - Every request is tenant-scoped via the `X-Tenant-ID` header; `tenantId` is required config. The
   one exception is the health probes (`health.live()`, `health.ready()`, `OctonomyHealth`): they go
   to `{baseUrl}/health/*`, outside `/api/{v}`, with no `Authorization`, `X-Tenant-ID` or
@@ -47,6 +49,12 @@ stays a faithful, ergonomic client.
 - One file per resource service (`src/resources/<name>.ts`), reached from a property on `Octonomy`.
   The health probes are the exception: `OctonomyHealth` in `src/health.ts`, also reached as
   `Octonomy.health`, on its own credential-free transport.
+- `verifyWebhook` and `verifyWebhookDetailed` (`src/webhook.ts`) are the public functions outside the
+  operation table: they send no request. They verify the HMAC alone, as the server signs it (an empty
+  body with its own digest verifies), resolve `false` for anything a signature can get wrong, and
+  reject only when not handed what they need (an empty secret, a `rawBody` that is neither bytes nor
+  a string). `test/webhook.test.ts` classifies every vendored signature vector; a new vector needs a
+  row there.
 - Every method follows one signature rule: path segments positional, in path order; every other
   query or body input in one params object; `options?: RequestOptions` always last (on the health
   probes `HealthRequestOptions`, which is `{ signal }` alone: they send no namespace, actor or

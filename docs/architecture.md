@@ -12,6 +12,7 @@ file and changing the types, the operation entries and the mapper.
 | `src/index.ts` | The public surface — re-exports the client, types, and error classes. |
 | `src/client.ts` | `Octonomy` class + `OctonomyConfig`; validates config (refusing with `OctonomyConfigError`) and wires services. |
 | `src/config.ts` | The config checks `Octonomy` and `OctonomyHealth` share (`baseUrl`, `timeout`, `fetch`, `userAgent`) and the default timeout; `@internal`. |
+| `src/webhook.ts` | `verifyWebhook` and `verifyWebhookDetailed`: the webhook signature check, through Web Crypto; it sends no request and touches no transport. |
 | `src/health.ts` | `OctonomyHealth`, `HealthStatus` and the health probe entries: a client on its own transport with no API version and no credentials, which `Octonomy.health` also builds. |
 | `src/request.ts` | The public per-call types: `RequestOptions` and `Namespace`. |
 | `src/operation.ts` | The operation table's building blocks (`operation()`, `query()`/`body()` fields, the `one()`/`many()`/`none()` readers and the health probes' `probe()`) and `Caller`, which checks a call against its entry, builds the request and hands it to `Transport`; `@internal`. |

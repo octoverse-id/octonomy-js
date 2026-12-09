@@ -508,7 +508,8 @@ const USAGE_ENTRIES: Readonly<Record<UsageErrorReason, ErrorEntry>> = {
     "invalid_slot",
     "OctonomyUsageError",
     "never",
-    "A params or options argument that is not a plain object.",
+    "A params or options argument that is not a plain object, or a `verifyWebhook` input that is " +
+      "not one.",
     "pass an object literal, or undefined.",
   ),
   unknown_key: entry(
@@ -532,8 +533,8 @@ const USAGE_ENTRIES: Readonly<Record<UsageErrorReason, ErrorEntry>> = {
     "invalid_param_value",
     "OctonomyUsageError",
     "never",
-    "A query value that is not a string, number or boolean, or a `signal` that is not an " +
-      "AbortSignal.",
+    "A query value that is not a string, number or boolean, a `signal` that is not an " +
+      "AbortSignal, or a `verifyWebhook` `signatureHeader` that is not a string, null or undefined.",
     "pass the value the method's types name.",
   ),
   unserializable_body: entry(
@@ -543,6 +544,35 @@ const USAGE_ENTRIES: Readonly<Record<UsageErrorReason, ErrorEntry>> = {
     "never",
     "A request body JSON cannot encode: a cycle or a bigint.",
     "pass plain JSON values: strings, numbers, booleans, null, arrays and plain objects.",
+  ),
+  invalid_webhook_secret: entry(
+    "usage",
+    "invalid_webhook_secret",
+    "OctonomyUsageError",
+    "never",
+    "`verifyWebhook`'s `secret` is empty or not a string, as an unset environment variable " +
+      "gives (a signature under an empty key proves nothing), or the runtime's Web Crypto refused " +
+      "it as an HMAC key.",
+    "pass the secret the server signs with, its `OCTONOMY_WEBHOOK_SIGNING_SECRET`.",
+  ),
+  invalid_webhook_body: entry(
+    "usage",
+    "invalid_webhook_body",
+    "OctonomyUsageError",
+    "never",
+    "`verifyWebhook`'s `rawBody` is not the body as received: not a string, `ArrayBuffer` or " +
+      "typed array (such as the object a JSON body parser made), or a buffer that was transferred.",
+    "pass the bytes received, before any parsing: `express.raw()` gives a Buffer, a Web " +
+      "`Request` gives `await request.arrayBuffer()`.",
+  ),
+  no_web_crypto: entry(
+    "usage",
+    "no_web_crypto",
+    "OctonomyUsageError",
+    "never",
+    "The runtime has no Web Crypto (`globalThis.crypto.subtle`), which `verifyWebhook` uses, or " +
+      "its HMAC verify failed.",
+    "use Node.js 22 or later, or another runtime with Web Crypto's HMAC.",
   ),
 };
 
@@ -582,6 +612,11 @@ export function refusalDocsUrl(group: "config" | "usage", reason: string): strin
       ? CONFIG_ENTRIES[reason as ConfigErrorReason]
       : USAGE_ENTRIES[reason as UsageErrorReason];
   return docsUrlFor(row.anchor);
+}
+
+/** A usage refusal's table Fix, for a refusal whose Fix is its row's. */
+export function usageFix(reason: UsageErrorReason): string {
+  return USAGE_ENTRIES[reason].fix;
 }
 
 /**

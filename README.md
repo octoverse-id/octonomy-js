@@ -10,8 +10,8 @@ for the REST API (**v2** by default, **v1** for servers older than 2.0.0) with n
 (it uses the platform `fetch`), shipped as dual ESM + CJS with full type declarations.
 
 > **Status:** pre-release. Every REST operation of Octonomy server 3.2.2 is implemented: vocabularies,
-> tags, aliases, assignments, resource tags, audit logs and the health probes. What comes next is in
-> [`docs/roadmap.md`](docs/roadmap.md).
+> tags, aliases, assignments, resource tags, audit logs and the health probes, plus webhook signature
+> verification. What comes next is in [`docs/roadmap.md`](docs/roadmap.md).
 
 ## Install
 
@@ -230,6 +230,33 @@ async function isReady(): Promise<boolean> {
 A probe is unauthenticated, so it does not prove which server answered: make one authenticated read
 at startup as well. See [`docs/api.md`](docs/api.md#health-probes).
 
+## Webhooks
+
+`verifyWebhook` checks a delivery's `X-Octonomy-Signature` against its raw body, before you parse it:
+
+```ts
+import { verifyWebhook } from "@octoverse-id/octonomy";
+
+export async function POST(request: Request): Promise<Response> {
+  const rawBody = await request.arrayBuffer();
+  const valid = await verifyWebhook({
+    secret: process.env.OCTONOMY_WEBHOOK_SIGNING_SECRET ?? "",
+    signatureHeader: request.headers.get("X-Octonomy-Signature"),
+    rawBody,
+  });
+  if (!valid) return new Response(null, { status: 401 });
+  const event = JSON.parse(new TextDecoder().decode(rawBody));
+  // ... dedupe on event.id, then do the work
+  return new Response(null, { status: 202 });
+}
+```
+
+The same event can arrive more than once: the server retries a failed delivery, and can deliver one
+again even after your 2xx. The signature has no timestamp either, so dedupe on the signed body's
+`id`. `verifyWebhookDetailed` says why a signature failed. See
+[`docs/api.md`](docs/api.md#webhooks) for the Express and Fastify recipes, rotation and a checklist,
+and [`examples/webhook-receiver.ts`](examples/webhook-receiver.ts) for a complete receiver.
+
 ## Implemented resources
 
 | Resource | Status |
@@ -241,6 +268,7 @@ at startup as well. See [`docs/api.md`](docs/api.md#health-probes).
 | Resource tags (`client.resources`) | ✅ listTags / walkTags / replaceTags, listAuditLogs / walkAuditLogs |
 | Audit logs (`client.auditLogs`, scope `audit:read`) | ✅ list / walk |
 | Health (`client.health`, or `OctonomyHealth` without credentials) | ✅ live / ready |
+| Webhooks (`verifyWebhook`, `verifyWebhookDetailed`) | ✅ signature verification |
 
 ## Common commands
 

@@ -104,7 +104,8 @@ export function headerValueDefect(value: unknown): string | null {
 
 // A high surrogate not followed by a low one, or a low one not preceded by a
 // high one: encodeURIComponent throws a bare URIError on either.
-const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+export const LONE_SURROGATE =
+  /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
 /**
  * What makes a path segment (an id) unsafe, or null. A lone UTF-16 surrogate

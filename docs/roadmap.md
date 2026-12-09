@@ -2,10 +2,11 @@
 
 Every REST operation of Octonomy server 3.2.2 is implemented: the foundation (transport, auth,
 errors, pagination), **Vocabularies**, **Tags**, **Tag aliases** (with slug resolution), **Tag
-assignments**, **Resource tags**, **Audit logs** and the **Health** probes. Next comes webhook
-signature verification (`verifyWebhook`), tracked in
-[EPIC #51](https://github.com/octoverse-id/octonomy-js/issues/51). When the server gains an endpoint,
-add it with the recipe below.
+assignments**, **Resource tags**, **Audit logs** and the **Health** probes, plus webhook signature
+verification (`verifyWebhook`). The release work that remains is tracked in
+[EPIC #51](https://github.com/octoverse-id/octonomy-js/issues/51); typed webhook events (TODO-5) and
+timestamped signatures, which need a server release (TODO-7), are in [`TODOS.md`](../TODOS.md). When
+the server gains an endpoint, add it with the recipe below.
 
 ## How to add a resource (the recipe)
 
