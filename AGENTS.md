@@ -42,10 +42,13 @@ stays a faithful, ergonomic client.
 - One file per resource service (`src/resources/<name>.ts`), reached from a property on `Octonomy`.
 - Every method follows one signature rule: path segments positional, in path order; every other
   query or body input in one params object; `options?: RequestOptions` always last; a params slot
-  only when the operation has query or body inputs. All return `Promise`.
+  only when the operation has query or body inputs. All return `Promise`, except `walk()`, which
+  returns an `AsyncIterableIterator` over every page of its list.
 - Every method is one entry in its service's operation table (`TAG_OPERATIONS`, …, aggregated in
   `src/operations.ts`), built with `operation()` from `src/operation.ts`, and delegates to
-  `Caller.call()`, which runs every pre-send check from the entry alone. Each params key is declared
+  `Caller.call()` (or `Caller.walk()` for a walk), which runs every pre-send check from the entry
+  alone. A walk's entry maps `pageSize` to `limit` and `startOffset` to `offset`, reads its pages
+  with `pages()`, and is paged by the one generic `walkPages()` in `src/pagination.ts`. Each params key is declared
   in the entry's `fields` with its wire name and location (`query("application_id")`,
   `body("parent_id")`); the `Fields<P>` type fails to compile when a key is missing.
 - Services read a 2xx only through `Transport.one()` (single resource, unwraps `{data: {...}}`),
@@ -75,7 +78,11 @@ stays a faithful, ergonomic client.
   `decode` naming its path; an undeclared field is ignored. Never default a missing field. Response
   timestamps are parsed to `Date`. An informational enum is an `OpenEnum<T>`, so a new server value
   decodes as a string.
-- No new public export without a doc comment and tests.
+- No new public export without a doc comment and tests. `docs/public-api.md` is the report of
+  every exported declaration; `test/api-report.test.ts` fails when the surface changes until you
+  regenerate it (`npx vitest run test/api-report.test.ts -u`), so review its diff as part of the
+  change. The same test checks `docs/api.md`'s signature and model tables against the
+  declarations.
 
 ## TypeScript Conventions
 

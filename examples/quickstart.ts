@@ -1,6 +1,6 @@
 /**
  * Quickstart for the Octonomy TypeScript SDK: configure a client, create a
- * vocabulary and a tag, list tags, and handle a typed error.
+ * vocabulary and a tag, list and walk tags, and handle a typed error.
  *
  * The client targets the v2 API (a server ≥2.0.0); add `apiVersion: "v1"`
  * to the config for an older server.
@@ -50,6 +50,12 @@ async function main(): Promise<void> {
 
   const page = await client.tags.list({ type: "label", limit: 20 });
   console.log(`tenant has ${page.data.length} label tag(s) on this page`);
+
+  let total = 0;
+  for await (const _tag of client.tags.walk({ type: "label" })) {
+    total += 1;
+  }
+  console.log(`tenant has ${total} label tag(s) in all`);
 }
 
 main().catch((error: unknown) => {

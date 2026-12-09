@@ -34,18 +34,31 @@ other query or body input; then `options?: RequestOptions` (`namespace`, `signal
 `requestId`) last. A method has a params slot only when its endpoint has query or body inputs.
 `null` and `undefined` in a slot both mean "none".
 
-## Implemented
+Method names follow one verb rule:
+
+| Verb | Means |
+| ---- | ----- |
+| `create` | Creates one resource. |
+| `get` | Reads one resource by id. |
+| `list` | Reads one page of a collection (`limit`, `offset`) and returns a `Page`. |
+| `walk` | Reads every page of a collection, yielding one item at a time (see [Walking every page](#walking-every-page)). |
+| `update` | Changes the fields of one resource by id; only the keys you set are sent. |
+| `delete` | Deactivates one resource by id (Octonomy never hard-deletes a tag or vocabulary). |
+
+## Methods
 
 | SDK method | HTTP | Path | Params (camelCase → wire) |
 | ---------- | ---- | ---- | ------------------------- |
 | `client.vocabularies.create(params, options?)` | POST | `/vocabularies` | body: `name`, `slug`, `applicationId`, `description`, `metadata`, `isActive` |
 | `client.vocabularies.get(id, params?, options?)` | GET | `/vocabularies/{id}` | query: `applicationId` → `application_id`, `includeGlobal` → `include_global` |
 | `client.vocabularies.list(params?, options?)` | GET | `/vocabularies` | query: `applicationId`, `includeShared`, `includeGlobal`, `isActive`, `query` → `q`, `slug`, `limit`, `offset` |
+| `client.vocabularies.walk(params?, options?)` | GET | `/vocabularies` | query: as `list()`, with `pageSize` → `limit` and `startOffset` → `offset` in place of those two; one request per page |
 | `client.vocabularies.update(id, params, options?)` | PATCH | `/vocabularies/{id}` | query: `applicationId`; body: `name`, `slug`, `description`, `metadata`, `isActive`, all optional |
 | `client.vocabularies.delete(id, params?, options?)` | DELETE | `/vocabularies/{id}` | query: `applicationId` → `application_id` |
 | `client.tags.create(params, options?)` | POST | `/tags` | body: `name`, `slug`, `type`, `applicationId`, `description`, `parentId`, `vocabularyId`, `metadata`, `isActive` |
 | `client.tags.get(id, params?, options?)` | GET | `/tags/{id}` | query: `applicationId`, `includeGlobal` |
 | `client.tags.list(params?, options?)` | GET | `/tags` | query: `applicationId`, `includeShared`, `includeGlobal`, `isActive`, `parentId`, `query` → `q`, `slug`, `type`, `vocabularyId`, `limit`, `offset` |
+| `client.tags.walk(params?, options?)` | GET | `/tags` | query: as `list()`, with `pageSize` → `limit` and `startOffset` → `offset` in place of those two; one request per page |
 | `client.tags.update(id, params, options?)` | PATCH | `/tags/{id}` | query: `applicationId`; body: `name`, `slug`, `type`, `description`, `parentId`, `vocabularyId`, `metadata`, `isActive`, all optional |
 | `client.tags.delete(id, params?, options?)` | DELETE | `/tags/{id}` | query: `applicationId` |
 
@@ -56,14 +69,132 @@ Each camelCase key maps to its snake_case wire name (`applicationId` → `applic
 
 `applicationId` is a body field on `create()`, where it sets the new resource's application, and a
 query parameter everywhere else, where it scopes the call to that application. A token granted only
-some applications must name one; the server answers 400 `application_mismatch` otherwise. A resource's application cannot change (the server answers 409
-`scope_immutable`), so `update()` never sends it in the body. A scoped call:
+some applications must name one; the server answers 400 `application_mismatch` otherwise. A
+resource's application cannot change (the server answers 409 `scope_immutable`), so `update()` never
+sends it in the body.
+
+## Signatures
+
+Every method's declared parameters and return type, as the published declarations give them;
+each also takes `options?: RequestOptions | null` last. `test/api-report.test.ts` checks this
+table against the declarations the compiler emits.
+
+| Method | Path arguments | Params | Returns |
+| ------ | -------------- | ------ | ------- |
+| `vocabularies.create` | — | `VocabularyCreateParams` | `Promise<Vocabulary>` |
+| `vocabularies.get` | `id: string` | `VocabularyGetParams`, optional | `Promise<Vocabulary>` |
+| `vocabularies.list` | — | `VocabularyListParams`, optional | `Promise<Page<Vocabulary>>` |
+| `vocabularies.walk` | — | `VocabularyWalkParams`, optional | `AsyncIterableIterator<Vocabulary>` |
+| `vocabularies.update` | `id: string` | `VocabularyUpdateParams` | `Promise<Vocabulary>` |
+| `vocabularies.delete` | `id: string` | `VocabularyDeleteParams`, optional | `Promise<void>` |
+| `tags.create` | — | `TagCreateParams` | `Promise<Tag>` |
+| `tags.get` | `id: string` | `TagGetParams`, optional | `Promise<Tag>` |
+| `tags.list` | — | `TagListParams`, optional | `Promise<Page<Tag>>` |
+| `tags.walk` | — | `TagWalkParams`, optional | `AsyncIterableIterator<Tag>` |
+| `tags.update` | `id: string` | `TagUpdateParams` | `Promise<Tag>` |
+| `tags.delete` | `id: string` | `TagDeleteParams`, optional | `Promise<void>` |
+
+## Scoped calls
+
+Every method, called in a namespace. The namespace goes in the options object, last; the
+application goes in the params object. A call without `scoped` reads or writes the tenant-wide data
+instead, so pass it on every call that should stay in the namespace:
 
 ```ts
-await client.tags.delete(tagId, { applicationId: "storefront" }, {
-  namespace: { type: "merchant", id: "store-42" },
-});
+const scoped = { namespace: { type: "merchant", id: "store-42" } };
+const app = { applicationId: "storefront" };
+
+await client.vocabularies.create({ ...app, name: "Colors", slug: "colors" }, scoped);
+await client.vocabularies.get(vocabularyId, app, scoped);
+await client.vocabularies.list({ ...app, includeGlobal: true }, scoped);
+for await (const vocabulary of client.vocabularies.walk(app, scoped)) console.log(vocabulary.slug);
+await client.vocabularies.update(vocabularyId, { ...app, name: "Colours" }, scoped);
+await client.vocabularies.delete(vocabularyId, app, scoped);
+
+await client.tags.create({ ...app, name: "Sale", slug: "sale", type: "label" }, scoped);
+await client.tags.get(tagId, app, scoped);
+await client.tags.list({ ...app, type: "label" }, scoped);
+for await (const tag of client.tags.walk({ ...app, type: "label" }, scoped)) console.log(tag.slug);
+await client.tags.update(tagId, { ...app, isActive: false }, scoped);
+await client.tags.delete(tagId, app, scoped);
 ```
+
+## Walking every page
+
+`walk()` reads a whole collection, one request per page, and yields one item at a time:
+
+```ts
+for await (const tag of client.tags.walk({ type: "label" })) {
+  if (tag.slug === "sale") break; // nothing more is requested
+}
+```
+
+- **Params:** the list's filters, with `pageSize` (sent as `limit`; default 200, the most the server
+  serves in one page) and `startOffset` (sent as `offset`; default 0) in place of `limit` and
+  `offset`. The params and the namespace are read when `walk()` is called, so changing them
+  afterwards has no effect; the `signal` stays live. A bad param rejects on the first iteration,
+  before anything is sent.
+- **Paging:** each page must come back at the offset asked for, or the walk rejects with
+  `OctonomyMalformedResponseError` reason `offset_mismatch` (a proxy that drops `offset` would
+  otherwise serve page one forever). The next offset is the previous one plus the items received;
+  the walk ends at an empty page or when `next` is null, and never requests the `next` URL.
+- **Errors:** a failure of the first page rejects as `list()` would. An abort through `signal` rejects
+  with `OctonomyTransportError` reason `aborted`, unwrapped, even between two items of a page already
+  received. Any other failure of a later page throws `OctonomyWalkInterruptedError`: its `cause` is
+  the page's own error, and its `reachedOffset` is the offset of the first item not yet yielded, so
+  passing it back as `startOffset` resumes the walk.
+- **Concurrent writes:** offsets are positions, not bookmarks. A write during a walk can shift later
+  pages, so an item may be skipped or yielded twice. Walk with a filter that does not change while
+  it runs, de-duplicate on `id`, or walk while nothing writes. Against a server older than 3.2.1 the
+  tags list has no stable order, so a tag walk longer than one page can repeat or miss tags even when
+  nothing writes.
+
+## Models
+
+The models the methods return, with each field's declared type. `test/api-report.test.ts` checks
+these tables against the declarations the compiler emits.
+
+### `Vocabulary`
+
+Returned by `vocabularies.create`, `vocabularies.get`, `vocabularies.list`, `vocabularies.walk`, `vocabularies.update`.
+
+| Field | Type |
+| ----- | ---- |
+| `id` | `string` |
+| `tenantId` | `string` |
+| `applicationId` | `string \| null` |
+| `namespaceType` | `string \| null` |
+| `namespaceId` | `string \| null` |
+| `name` | `string` |
+| `slug` | `string` |
+| `description` | `string \| null` |
+| `metadata` | `Record<string, unknown>` |
+| `isActive` | `boolean` |
+| `createdAt` | `Date` |
+| `updatedAt` | `Date` |
+
+### `Tag`
+
+Returned by `tags.create`, `tags.get`, `tags.list`, `tags.walk`, `tags.update`.
+
+| Field | Type |
+| ----- | ---- |
+| `id` | `string` |
+| `tenantId` | `string` |
+| `applicationId` | `string \| null` |
+| `namespaceType` | `string \| null` |
+| `namespaceId` | `string \| null` |
+| `name` | `string` |
+| `slug` | `string` |
+| `type` | `string` |
+| `description` | `string \| null` |
+| `parentId` | `string \| null` |
+| `vocabularyId` | `string \| null` |
+| `metadata` | `Record<string, unknown>` |
+| `isActive` | `boolean` |
+| `usageCount` | `number` |
+| `createdAt` | `Date` |
+| `updatedAt` | `Date` |
 
 ## Refusals
 

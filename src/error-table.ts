@@ -20,8 +20,10 @@ import {
   ForbiddenError,
   type MalformedResponseReason,
   NotFoundError,
+  type OctonomyError,
   OctonomyMalformedResponseError,
   OctonomyTransportError,
+  OctonomyWalkInterruptedError,
   type RequestContext,
   type SideEffects,
   type TransportErrorReason,
@@ -580,8 +582,25 @@ export function refusalDocsUrl(group: "config" | "usage", reason: string): strin
   return docsUrlFor(row.anchor);
 }
 
-/** The docs URL of a walk interruption. */
-export const WALK_DOCS_URL = docsUrlFor(WALK_ENTRY.anchor);
+/**
+ * The error a walk throws when a page after its first fails. `cause` is the
+ * page's own error, already scrubbed; `reachedOffset` is the offset of the
+ * first item not yet yielded, which resumes the walk as `startOffset`.
+ */
+export function walkInterruptedFor(
+  operation: string,
+  reachedOffset: number,
+  cause: OctonomyError,
+): OctonomyWalkInterruptedError {
+  // The cause's message opens with its code or reason in brackets.
+  const tag = /^\[([^\]]+)\]/.exec(cause.message)?.[1];
+  const failure = tag === undefined ? cause.name : `${cause.name} [${tag}]`;
+  return new OctonomyWalkInterruptedError(
+    `[${WALK_ENTRY.key}] ${operation}: the page at offset ${reachedOffset} failed with ` +
+      `${failure}; every item before it was yielded. Fix: ${WALK_ENTRY.fix}`,
+    { reachedOffset, cause, fix: WALK_ENTRY.fix, docsUrl: docsUrlFor(WALK_ENTRY.anchor) },
+  );
+}
 
 /** What the builders know about the failed request. */
 export interface RequestFacts {

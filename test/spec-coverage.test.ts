@@ -159,7 +159,12 @@ function coverageProblems(input: {
 }): string[] {
   const problems: string[] = [];
   const specByKey = new Map(input.spec.map((operation) => [normalize(operation.key), operation]));
-  const entries = new Map(input.operations.map((operation) => [entryKey(operation), operation]));
+  // A list and its walk share an endpoint, so a key can have several entries.
+  const entries = new Map<string, Operation<unknown>[]>();
+  for (const operation of input.operations) {
+    const key = entryKey(operation);
+    entries.set(key, [...(entries.get(key) ?? []), operation]);
+  }
   const pending = new Set(Object.keys(input.pending).map(normalize));
 
   for (const [key, operation] of specByKey) {
@@ -168,7 +173,7 @@ function coverageProblems(input: {
     }
   }
   for (const key of Object.keys(input.pending)) {
-    const entry = entries.get(normalize(key));
+    const entry = entries.get(normalize(key))?.[0];
     if (entry !== undefined) {
       problems.push(`${key}: pending, but ${entry.name} implements it`);
     }
@@ -182,7 +187,10 @@ function coverageProblems(input: {
     }
   }
 
-  for (const [key, entry] of entries) {
+  const implemented = [...entries].flatMap(([key, group]) =>
+    group.map((entry) => ({ key, entry })),
+  );
+  for (const { key, entry } of implemented) {
     const operation = specByKey.get(key);
     if (operation === undefined) {
       problems.push(`${entry.name}: ${entry.method} ${entry.path} is not in the spec`);
@@ -354,6 +362,8 @@ describe("spec coverage catches", () => {
     expect(problems).toEqual([
       "tags.list: query slug is a field, but spec-divergences.md says not exposed",
       "spec-divergences.md: tags.list does not send query sort",
+      "tags.walk: query slug is a field, but spec-divergences.md says not exposed",
+      "spec-divergences.md: tags.walk does not send query sort",
     ]);
   });
 

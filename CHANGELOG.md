@@ -82,10 +82,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   v2, both null for a resource outside a namespace and always null on v1.
   ([#60](https://github.com/octoverse-id/octonomy-js/issues/60))
 - `OctonomyMalformedResponseError.reason` `decode`, for a 2xx whose model fails to decode (below).
+- `tags.walk()` and `vocabularies.walk()`, which read every page of a list and yield one item at a
+  time (`for await`), requesting the next page only when needed, so a `break` sends nothing more.
+  Their params (`TagWalkParams`, `VocabularyWalkParams`) are the list's filters with `pageSize`
+  (default 200, the server's maximum) and `startOffset` (`WalkOptions`) in place of `limit` and
+  `offset`. A walk advances by the items received and never requests the `next` URL; a page served
+  at another offset than requested rejects with `OctonomyMalformedResponseError` reason
+  `offset_mismatch`; a later page's failure throws `OctonomyWalkInterruptedError`, whose
+  `reachedOffset` resumes the walk as `startOffset`. An abort is never wrapped and stops the walk
+  even between two items of a page already received.
+  ([#62](https://github.com/octoverse-id/octonomy-js/issues/62))
+- `docs/public-api.md`, the report of every exported declaration, which a test keeps current; and
+  signature, scoped-call and model tables in `docs/api.md`, checked against the declarations.
 - `docs/spec-divergences.md`, recording where the server 3.2.2 differs from its generated specs,
   and the vendored v2 spec `docs/openapi-v2.yaml` beside v1's, both byte-identical to server `v3.2.2`.
 
 ### Changed
+- `VERSION` is typed `string` instead of its literal value, so a release changes no declaration.
 - **Breaking:** responses are decoded strictly. A 2xx whose model lacks a declared field or carries
   it with the wrong JSON type rejects with `OctonomyMalformedResponseError` reason `decode`, naming the
   field's path (`data[1].usage_count: expected a non-negative integer, got a string`); 0.1.0 filled

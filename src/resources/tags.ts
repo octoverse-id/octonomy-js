@@ -1,6 +1,6 @@
 import type { Raw } from "../decode";
-import { body, type Caller, many, none, one, operation, query } from "../operation";
-import type { ListOptions, Page } from "../pagination";
+import { body, type Caller, many, none, one, operation, pages, query } from "../operation";
+import type { ListOptions, Page, WalkOptions } from "../pagination";
 import type { RequestOptions } from "../request";
 
 /**
@@ -99,6 +99,12 @@ export interface TagListParams extends ListOptions {
   vocabularyId?: string;
 }
 
+/**
+ * Filters for walking every tag: the list's filters, with `pageSize` and
+ * `startOffset` in place of `limit` and `offset`.
+ */
+export interface TagWalkParams extends Omit<TagListParams, "limit" | "offset">, WalkOptions {}
+
 function fromApi(raw: Raw): Tag {
   return {
     id: raw.string("id"),
@@ -124,6 +130,19 @@ function fromApi(raw: Raw): Tag {
     updatedAt: raw.date("updated_at"),
   };
 }
+
+// The filters list and walk share; each adds its own paging fields.
+const LIST_FIELDS = {
+  applicationId: query("application_id"),
+  includeShared: query("include_shared"),
+  includeGlobal: query("include_global"),
+  isActive: query("is_active"),
+  parentId: query("parent_id"),
+  query: query("q"),
+  slug: query("slug"),
+  type: query("type"),
+  vocabularyId: query("vocabulary_id"),
+} as const;
 
 // The body fields create and update share; each adds its own applicationId.
 const BODY_FIELDS = {
@@ -165,23 +184,21 @@ export const TAG_OPERATIONS = {
     name: "tags.list",
     method: "GET",
     path: "tags",
-    fields: {
-      applicationId: query("application_id"),
-      includeShared: query("include_shared"),
-      includeGlobal: query("include_global"),
-      isActive: query("is_active"),
-      parentId: query("parent_id"),
-      query: query("q"),
-      slug: query("slug"),
-      type: query("type"),
-      vocabularyId: query("vocabulary_id"),
-      limit: query("limit"),
-      offset: query("offset"),
-    },
+    fields: { ...LIST_FIELDS, limit: query("limit"), offset: query("offset") },
     success: [200],
     idempotent: true,
     reread: null,
     read: many(fromApi),
+  }),
+  walk: operation<TagWalkParams, Page<Tag>>({
+    name: "tags.walk",
+    method: "GET",
+    path: "tags",
+    fields: { ...LIST_FIELDS, pageSize: query("limit"), startOffset: query("offset") },
+    success: [200],
+    idempotent: true,
+    reread: null,
+    read: pages(fromApi),
   }),
   update: operation<TagUpdateParams, Tag>({
     name: "tags.update",
@@ -239,6 +256,29 @@ export class TagService {
   list(params?: TagListParams | null, options?: RequestOptions | null): Promise<Page<Tag>> {
     // biome-ignore lint/complexity/noArguments: the surplus-argument check reads them (DX-7)
     return this.#caller.call(TAG_OPERATIONS.list, [params, options], arguments);
+  }
+
+  /**
+   * Walk every tag the filters match (GET /tags, page by page). Yields one
+   * tag at a time and requests the next page only when the current one is
+   * used up, so a `break` sends nothing more:
+   *
+   * ```ts
+   * for await (const tag of client.tags.walk({ type: "label" })) {
+   *   console.log(tag.slug);
+   * }
+   * ```
+   *
+   * The filters and namespace are read when `walk()` is called; a bad one
+   * rejects on the first iteration, before anything is sent. A write made
+   * during the walk can shift later pages, so an item may be skipped or
+   * yielded twice. A failure of a page after the first throws
+   * OctonomyWalkInterruptedError, whose `reachedOffset` resumes the walk as
+   * `startOffset`.
+   */
+  walk(params?: TagWalkParams | null, options?: RequestOptions | null): AsyncIterableIterator<Tag> {
+    // biome-ignore lint/complexity/noArguments: the surplus-argument check reads them (DX-7)
+    return this.#caller.walk(TAG_OPERATIONS.walk, [params, options], arguments);
   }
 
   /** Partially update a tag (PATCH /tags/{id}). */

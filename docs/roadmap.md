@@ -8,16 +8,19 @@ follows the established pattern.
 
 Copy `src/resources/tags.ts` (+ `test/tags.test.ts`) as the template, then:
 
-1. Read the matching schema(s) in [`openapi.yaml`](openapi.yaml).
+1. Read the matching schema(s) in [`openapi-v2.yaml`](openapi-v2.yaml) and the rows of
+   [`spec-divergences.md`](spec-divergences.md) that name the endpoint.
 2. Add the model interface, `*Params` input types, the `fromApi` mapper, an operation entry per
    endpoint (path segments, `fields` with wire names, and the `one()` / `many()` / `none()` reader
-   by the endpoint's response shape; add it to `src/operations.ts`), and the `*Service` class whose
-   methods delegate to `Caller.call()` under the signature rule in AGENTS.md.
-3. Wire a property onto `Octonomy` (`src/client.ts`) and re-export the new types/class from
-   `src/index.ts`.
+   by the endpoint's response shape; add it to `src/operations.ts`), a walk entry (`pages()`) beside
+   each list, and the `*Service` class whose methods delegate to `Caller.call()` (`Caller.walk()`
+   for a walk) under the signature rule in AGENTS.md.
+3. Wire a property onto `Octonomy` (`src/client.ts`), re-export the new types/class from
+   `src/index.ts`, and remove the endpoints from `PENDING` in `test/spec-coverage.test.ts`.
 4. Add `makeClient`-based Vitest tests that replay fixtures captured from a real server (see
    [`test/fixtures/README.md`](../test/fixtures/README.md); assert method/path/headers/query/body;
-   cover the error envelope), a `## [Unreleased]` CHANGELOG entry, and update [`api.md`](api.md).
+   cover the error envelope), regenerate [`public-api.md`](public-api.md), update
+   [`api.md`](api.md)'s tables, and add a `## [Unreleased]` CHANGELOG entry.
 
 Each item below is a good single GitHub issue (`feature/<n>-<slug>`).
 

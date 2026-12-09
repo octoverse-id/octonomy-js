@@ -1,6 +1,6 @@
 import type { Raw } from "../decode";
-import { body, type Caller, many, none, one, operation, query } from "../operation";
-import type { ListOptions, Page } from "../pagination";
+import { body, type Caller, many, none, one, operation, pages, query } from "../operation";
+import type { ListOptions, Page, WalkOptions } from "../pagination";
 import type { RequestOptions } from "../request";
 
 /**
@@ -72,6 +72,14 @@ export interface VocabularyListParams extends ListOptions {
   slug?: string;
 }
 
+/**
+ * Filters for walking every vocabulary: the list's filters, with `pageSize`
+ * and `startOffset` in place of `limit` and `offset`.
+ */
+export interface VocabularyWalkParams
+  extends Omit<VocabularyListParams, "limit" | "offset">,
+    WalkOptions {}
+
 /** Query inputs for reading one vocabulary. */
 export interface VocabularyGetParams {
   /** Scopes the read to an application; a token granted only some applications must name one. */
@@ -102,6 +110,16 @@ function fromApi(raw: Raw): Vocabulary {
     updatedAt: raw.date("updated_at"),
   };
 }
+
+// The filters list and walk share; each adds its own paging fields.
+const LIST_FIELDS = {
+  applicationId: query("application_id"),
+  includeShared: query("include_shared"),
+  includeGlobal: query("include_global"),
+  isActive: query("is_active"),
+  query: query("q"),
+  slug: query("slug"),
+} as const;
 
 // The body fields create and update share; each adds its own applicationId.
 const BODY_FIELDS = {
@@ -140,20 +158,21 @@ export const VOCABULARY_OPERATIONS = {
     name: "vocabularies.list",
     method: "GET",
     path: "vocabularies",
-    fields: {
-      applicationId: query("application_id"),
-      includeShared: query("include_shared"),
-      includeGlobal: query("include_global"),
-      isActive: query("is_active"),
-      query: query("q"),
-      slug: query("slug"),
-      limit: query("limit"),
-      offset: query("offset"),
-    },
+    fields: { ...LIST_FIELDS, limit: query("limit"), offset: query("offset") },
     success: [200],
     idempotent: true,
     reread: null,
     read: many(fromApi),
+  }),
+  walk: operation<VocabularyWalkParams, Page<Vocabulary>>({
+    name: "vocabularies.walk",
+    method: "GET",
+    path: "vocabularies",
+    fields: { ...LIST_FIELDS, pageSize: query("limit"), startOffset: query("offset") },
+    success: [200],
+    idempotent: true,
+    reread: null,
+    read: pages(fromApi),
   }),
   update: operation<VocabularyUpdateParams, Vocabulary>({
     name: "vocabularies.update",
@@ -214,6 +233,32 @@ export class VocabularyService {
   ): Promise<Page<Vocabulary>> {
     // biome-ignore lint/complexity/noArguments: the surplus-argument check reads them (DX-7)
     return this.#caller.call(VOCABULARY_OPERATIONS.list, [params, options], arguments);
+  }
+
+  /**
+   * Walk every vocabulary the filters match (GET /vocabularies, page by page). Yields one
+   * vocabulary at a time and requests the next page only when the current one is
+   * used up, so a `break` sends nothing more:
+   *
+   * ```ts
+   * for await (const vocabulary of client.vocabularies.walk({ isActive: true })) {
+   *   console.log(vocabulary.slug);
+   * }
+   * ```
+   *
+   * The filters and namespace are read when `walk()` is called; a bad one
+   * rejects on the first iteration, before anything is sent. A write made
+   * during the walk can shift later pages, so an item may be skipped or
+   * yielded twice. A failure of a page after the first throws
+   * OctonomyWalkInterruptedError, whose `reachedOffset` resumes the walk as
+   * `startOffset`.
+   */
+  walk(
+    params?: VocabularyWalkParams | null,
+    options?: RequestOptions | null,
+  ): AsyncIterableIterator<Vocabulary> {
+    // biome-ignore lint/complexity/noArguments: the surplus-argument check reads them (DX-7)
+    return this.#caller.walk(VOCABULARY_OPERATIONS.walk, [params, options], arguments);
   }
 
   /** Partially update a vocabulary (PATCH /vocabularies/{id}). */
