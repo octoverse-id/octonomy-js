@@ -295,89 +295,9 @@ const valid = await verifyWebhook({
 | `malformed_hex` | has something other than 64 hex digits after `sha256=` |
 | `mismatch` | has a well-formed signature that is not this body's under this secret |
 
-### Receiving deliveries
-
-Read the raw body, verify, and only then parse. With Express, use `express.raw()` on the webhook
-route and pass errors to `next`: when `express.raw()` skips a request (another `Content-Type`, or no
-body), `req.body` is not bytes and `verifyWebhook` rejects, and Express 4 does not catch a rejected
-handler.
-
-```ts
-app.post("/octonomy/webhooks", express.raw({ type: "application/json" }), async (req, res, next) => {
-  try {
-    const valid = await verifyWebhook({
-      secret,
-      signatureHeader: req.get("X-Octonomy-Signature"),
-      rawBody: req.body,
-    });
-    if (!valid) return void res.sendStatus(401);
-    const event = JSON.parse(req.body.toString("utf8"));
-    // ... record event.id, enqueue the work (below)
-    res.sendStatus(202);
-  } catch (error) {
-    next(error);
-  }
-});
-```
-
-With Fastify, keep the route's JSON body as a Buffer in a plugin of its own:
-
-```ts
-app.register(async (webhooks) => {
-  webhooks.addContentTypeParser("application/json", { parseAs: "buffer" }, (_req, body, done) => {
-    done(null, body);
-  });
-  webhooks.post("/octonomy/webhooks", async (request, reply) => {
-    const header = request.headers["x-octonomy-signature"];
-    const valid = await verifyWebhook({
-      secret,
-      signatureHeader: typeof header === "string" ? header : null,
-      // A request with no body and no Content-Type leaves request.body undefined.
-      rawBody: (request.body as Buffer | undefined) ?? "",
-    });
-    if (!valid) return reply.code(401).send();
-    // ... parse, record event.id, enqueue the work (below)
-    return reply.code(202).send();
-  });
-});
-```
-
-With the Web `Request` API (Node 22, Deno, Bun, edge route handlers), read the body once with
-`await request.arrayBuffer()`. [`examples/webhook-receiver.ts`](../examples/webhook-receiver.ts) is a
-complete receiver, tested against the signature vectors.
-
-### Redeliveries, replays and rotation
-
-- **Dedupe on the signed body's `id`.** The same event can arrive more than once. A delivery that
-  gets no 2xx within the server's timeout has failed, even if a 2xx comes later. A dispatcher run with
-  `--retry-failed` sends a failed event again with backoff, up to `OCTONOMY_OUTBOX_MAX_ATTEMPTS`
-  attempts (default 5), then dead-letters it. A dispatcher that stalls past its claim timeout sends its
-  event again, even after your 2xx. The `X-Octonomy-Event-ID` header holds the same value as the
-  body's `id`, but the signature does not cover it. Record the
-  `id` as `received` in the same transaction that enqueues the work, and mark it `done` after the
-  work's idempotent effect. A redelivered `received` id enqueues the work again, since its first
-  worker may have crashed; a `done` id is acknowledged without it.
-- **Replays.** The signature has no timestamp, so a captured delivery verifies again later. The `id`
-  record above stops it from running twice; rejecting it outright needs a server-side timestamp
-  ([`TODOS.md`](../TODOS.md) TODO-7).
-- **Rotation.** While the server moves to a new secret, verify with the new one, then the old.
-
-### An unexpected `false`
-
-`verifyWebhookDetailed` names the cause:
-
-1. `mismatch`, most often: the body was parsed and re-serialized (a JSON body parser ran first), read
-   by a logger or middleware, decompressed or re-encoded by a proxy, or cut short by a size cap. Pass
-   the bytes as received.
-2. `mismatch` with the bytes intact: the secret differs from the server's
-   `OCTONOMY_WEBHOOK_SIGNING_SECRET`, or the server has moved to a new one.
-3. `missing_header`: the request has no `X-Octonomy-Signature`; a proxy may drop it, or the request
-   did not come from the server.
-4. `bad_prefix` or `malformed_hex`: the header was rewritten on the way, or did not come from the
-   server, which sends exactly `sha256=` and 64 lower-case hex digits.
-
-The SDK does not type the event body yet ([`TODOS.md`](../TODOS.md) TODO-5): parse it as JSON after
-verifying.
+Receiving deliveries (raw-body recipes for Express, Fastify and the Web `Request`), deduping
+redeliveries, rotation and a checklist for an unexpected `false` are in the
+[guide](guide.md#receiving-a-webhook).
 
 ## Walking every page
 

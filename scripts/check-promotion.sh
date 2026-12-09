@@ -8,7 +8,9 @@
 #   package.json, package-lock.json  the "version" fields (the lockfile's two copies)
 #   src/version.ts                   the VERSION literal
 #   CHANGELOG.md                     anything
-#   README.md                        the install line ("npm install <name>" or "<name>@next")
+#   README.md                        the install line ("npm install <name>" or "<name>@next") and
+#                                    the release tag its repository links are pinned to
+#                                    (".../octonomy-js/blob/vX.Y.Z/..." or tree/)
 # Any other change, added file or deleted file fails it.
 #
 # A prerelease, and a stable version with no rc tag, have nothing to compare, and pass.
@@ -84,6 +86,8 @@ blank() { # FILE (on stdin)
       } else if (file === "README.md") {
         const name = process.env.NAME.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
         text = text.replace(new RegExp(`^npm install ${name}(@next)?$`, "gm"), "npm install <install line>");
+        // The tarball ships no docs/, so README links into the repository name the release tag.
+        text = text.replace(/(\/octonomy-js\/(?:blob|tree)\/)v[0-9]+\.[0-9]+\.[0-9]+(-(alpha|rc)\.[0-9]+)?\//g, "$1<tag>/");
       }
       process.stdout.write(text);
     });' "$1"

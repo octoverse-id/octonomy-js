@@ -8,6 +8,9 @@ Every error the SDK throws extends `OctonomyError`. Each carries `fix`, the corr
 request also carry `context` (the request, never the token, headers or body), `sideEffects` and
 `retryable`. Messages read `[<code or reason>] <METHOD> <path>: <what>. <side effects> Fix: <fix>`.
 
+`context.query` holds the call's query parameters as sent, filters and search text included, and
+`JSON.stringify(error)` serializes `context`: mind what you log.
+
 ## Side effects and retries
 
 - `sideEffects: "none"`: nothing changed on the server: a read, a refusal before sending, a
@@ -73,8 +76,8 @@ request also carry `context` (the request, never the token, headers or body), `s
 ### `tenant_mismatch`
 
 - **Class:** `ValidationError`
-- **Meaning:** A row the request names belongs to another tenant.
-- **Fix:** Use ids from this client's tenant (`tenantId`).
+- **Meaning:** The token is not granted the tenant the request names in `X-Tenant-ID`.
+- **Fix:** Set `tenantId` to the tenant this token was issued for, or use a token granted that tenant.
 - **Retryable:** never: resending unchanged fails the same way.
 
 <a id="server-application_mismatch"></a>
@@ -177,7 +180,7 @@ request also carry `context` (the request, never the token, headers or body), `s
 
 - **Class:** `OctonomyTransportError`
 - **Meaning:** The connection failed before a complete response arrived; `causeCode` names the platform error.
-- **Fix:** Check that `baseUrl` is reachable from this host: DNS, TLS, firewalls and any proxy between them (see the README's Proxies section).
+- **Fix:** Check that `baseUrl` is reachable from this host: DNS, TLS, firewalls and any proxy between them (docs/guide.md, "Sending requests through a proxy").
 - **Retryable:** for an idempotent call, or a write whose `sideEffects` is `"none"`.
 
 <a id="transport-timeout"></a>

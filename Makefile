@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
-.PHONY: help install build test typecheck lint format check verify-corpus package-check version-check \
+.PHONY: help install build test typecheck lint format check check-docs verify-corpus package-check version-check \
 	promotion-check release-tooling-check actionlint shellcheck release-check harness-up harness-down \
-	harness-logs test-integration fixtures quickstart dev-server dev-server-down
+	harness-logs test-integration fixtures quickstart examples dev-server dev-server-down
 
 help: ## List available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | \
@@ -25,8 +25,11 @@ lint: ## Lint + format check (Biome)
 format: ## Apply formatting (Biome)
 	npm run format
 
-check: ## Fast pre-push gate (lint + typecheck + test)
+check: ## Fast pre-push gate (lint + typecheck + test + docs check)
 	npm run check
+
+check-docs: ## Build, then type-check the README and guide snippets and check their links
+	npm run check:docs
 
 verify-corpus: ## Re-fetch every vendored fixture and spec from its upstream commit and compare sha256
 	node scripts/verify-corpus.mjs
@@ -34,7 +37,7 @@ verify-corpus: ## Re-fetch every vendored fixture and spec from its upstream com
 package-check: build ## Pack one tarball and check it: files, install hooks, ESM + CJS load, publint, attw (PACK_DIR=<dir> keeps it)
 	./scripts/package-check.sh $(PACK_DIR)
 
-version-check: ## Fail unless the version stamps, CHANGELOG and README install line name one releasable version (TAG=<tag>)
+version-check: ## Fail unless the version stamps, CHANGELOG, README install line and README link pins name one releasable version (TAG=<tag>)
 	./scripts/version-check.sh $(TAG)
 
 promotion-check: ## Fail unless stable TAG=vX.Y.Z changes only release metadata since its last rc tag
@@ -86,8 +89,11 @@ fixtures: ## Re-capture test/fixtures-js/ from a fresh harness of its own, then 
 	set -a; . ./.octonomy-fixtures.env; set +a; \
 	npx --no-install tsx scripts/capture-fixtures.ts
 
-quickstart: ## Run examples/quickstart.ts against the dev server, booting one first if none is up
-	sh scripts/octonomy-dev-server run examples/quickstart.ts
+quickstart: build ## Build, then run examples/quickstart.ts against the dev server, booting one first if none is up
+	TSX_TSCONFIG_PATH=$(CURDIR)/examples/tsconfig.json sh scripts/octonomy-dev-server run examples/quickstart.ts
+
+examples: build ## Build, then run every example twice against the dev server and require the same output
+	sh scripts/run-examples.sh
 
 dev-server: ## Boot a fresh dev server (127.0.0.1:8001) and print its OCTONOMY_* variables as exports
 	@sh scripts/octonomy-dev-server up >&2 && sh scripts/octonomy-dev-server vars

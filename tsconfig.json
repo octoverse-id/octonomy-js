@@ -17,7 +17,11 @@
     "esModuleInterop": true,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
-    "outDir": "dist"
+    "outDir": "dist",
+    // The examples import the package by its name, as a consumer does. This
+    // type-checks them against src/ without a build; examples/tsconfig.json
+    // drops the mapping, so running one resolves the built dist/ (DX-4).
+    "paths": { "@octoverse-id/octonomy": ["./src/index.ts"] }
   },
   "include": ["src", "test", "examples", "scripts/*.ts", "tsup.config.ts", "vitest.config.ts"]
 }

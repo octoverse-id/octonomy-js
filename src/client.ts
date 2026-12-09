@@ -47,8 +47,9 @@ export interface OctonomyConfig {
   userAgent?: string;
   /**
    * The `fetch` used for every request; defaults to the global `fetch`. Inject
-   * one to log or trace requests, or to route them through a proxy (see the
-   * README). The SDK calls it with a string URL and never as a method.
+   * one to log or trace requests, or to route them through a proxy (docs/guide.md,
+   * "Wrapping the injected fetch" and "Sending requests through a proxy"). The
+   * SDK calls it with a string URL and never as a method.
    */
   fetch?: FetchLike;
   /**

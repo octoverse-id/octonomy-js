@@ -148,6 +148,13 @@ export class OctonomyHealth {
   /**
    * Whether the server process is up (GET /health/live). Resolves to `ok:
    * true` with status `"ok"` while it runs.
+   *
+   * Any answer other than a redirect that carries a `status` resolves, with
+   * `ok` false when its HTTP status is not 2xx. Without one, a non-2xx answer
+   * rejects with an `ApiError` for its status and a 2xx with
+   * OctonomyMalformedResponseError; a redirect, or no answer, rejects with
+   * OctonomyTransportError. A probe sends no token, so it does not show that
+   * requests will authenticate.
    */
   live(options?: HealthRequestOptions | null): Promise<HealthStatus> {
     // biome-ignore lint/complexity/noArguments: the surplus-argument check reads them (DX-7)
@@ -157,7 +164,8 @@ export class OctonomyHealth {
   /**
    * Whether the server can serve requests (GET /health/ready): `ok: true`
    * when its dependencies answer, `ok: false` with status `"unavailable"`
-   * (HTTP 503) when one does not.
+   * (HTTP 503) when one does not. An answer without a `status`, or none at
+   * all, rejects as `live()` describes.
    */
   ready(options?: HealthRequestOptions | null): Promise<HealthStatus> {
     // biome-ignore lint/complexity/noArguments: the surplus-argument check reads them (DX-7)

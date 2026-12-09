@@ -13,7 +13,8 @@ cannot pass the npm 2FA step.
 ## How a release flows
 
 1. **Release PR.** The `release/<version>` PR bumps the version stamps, writes the CHANGELOG
-   section and sets the README install line for the stage (see [Stages](#stages)). CI's
+   section, sets the README install line for the stage (see [Stages](#stages)) and pins the README's
+   links, which name `main` between releases, to the new tag. CI's
    `release-pr` job runs the same version and promotion checks the tag will face.
 2. **Merge.** CI runs on the merge commit's push to `main`.
 3. **Tag.** The owner tags the release PR's merge commit and pushes the tag.
@@ -62,6 +63,10 @@ Then, in the same PR:
 - move the `[Unreleased]` entries under `## [<version>] - YYYY-MM-DD` and refresh the compare links
   at the bottom of `CHANGELOG.md`;
 - set the README install line for the stage;
+- pin the README's links into the repository to the new tag: replace every `octonomy-js/blob/main/`
+  (and any `octonomy-js/blob/v<previous>/`) with `octonomy-js/blob/v<version>/`. The tarball ships no
+  `docs/`, so npm readers follow these links to the tag; `make version-check` fails while one names
+  anything else. Between releases the links name `main`, so they resolve on GitHub;
 - run the gate:
 
   ```bash
@@ -70,8 +75,8 @@ Then, in the same PR:
   ```
 
 A stable release that follows a release candidate changes **only** release metadata since the last
-rc: the version fields of `package.json` and `package-lock.json`, `src/version.ts`, `CHANGELOG.md`
-and the README install line. Smoke and the approval ran against the rc, so any other change would
+rc: the version fields of `package.json` and `package-lock.json`, `src/version.ts`, `CHANGELOG.md`,
+the README install line and the tag the README's links are pinned to. Smoke and the approval ran against the rc, so any other change would
 reach `latest` untested. Ship a fix as another `-rc.N` first. To check it locally, fetch the tags
 and run `make promotion-check TAG=v<version>`. CI's `release-pr` job and the publish gate run the
 same check.

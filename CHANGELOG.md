@@ -106,6 +106,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   signature, scoped-call and model tables in `docs/api.md`, checked against the declarations.
 - `docs/spec-divergences.md`, recording where the server 3.2.2 differs from its generated specs,
   and the vendored v2 spec `docs/openapi-v2.yaml` beside v1's, both byte-identical to server `v3.2.2`.
+- Documentation and examples ([#80](https://github.com/octoverse-id/octonomy-js/issues/80)):
+  - `docs/guide.md`, task walkthroughs: client setup, the signature rule, scoping by application and
+    namespace, request correlation, partial updates, errors and retries, reconciling a write whose
+    outcome is unknown, resuming a walk, deletes and replaces, receiving a webhook, running in tests,
+    wrapping the injected `fetch`, and proxies.
+  - A README that starts with what you need (Node.js 22, a server, a token and its tenant), a
+    JavaScript quickstart with its expected output, a local-server walkthrough, a table of first-call
+    failures, a runtime support matrix and a task index. Its links into the repository are absolute,
+    since the npm package ships no `docs/`, and each release pins them to its tag.
+  - An example per resource group in `examples/` (tags, aliases, assignments, audit logs, health),
+    each importing the package by name; `make examples` runs each twice against a local Octonomy
+    and fails when the outputs differ.
+  - `make check` type-checks every snippet in the README and the guide against the built package
+    and checks their links and anchors (`make check-docs`).
+  - `docs/versioning.md` states which servers are verified (3.2.2, on both API versions) and which
+    are only expected to work, the Node.js policy and the deprecation policy.
 - Webhook signature verification ([#78](https://github.com/octoverse-id/octonomy-js/issues/78)):
   - `verifyWebhook({ secret, signatureHeader, rawBody })` resolves `true` only when
     `X-Octonomy-Signature` is exactly `sha256=` and the 64 hex digits (either case, surrounding
@@ -121,7 +137,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     never echoing the secret. The body's bytes are copied at the call.
   - Tested against octonomy-go's signature vectors, vendored and pinned. An empty body with its own
     correct digest verifies: the SDK checks the HMAC alone, as octonomy-php does.
-  - `docs/api.md` gives Express, Fastify and Web `Request` recipes, deduping on the signed `id`,
+  - `docs/guide.md` gives Express, Fastify and Web `Request` recipes, deduping on the signed `id`,
     rotation and a checklist for an unexpected `false`; `examples/webhook-receiver.ts` is a
     complete receiver.
 - Health probes ([#76](https://github.com/octoverse-id/octonomy-js/issues/76)):

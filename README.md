@@ -2,16 +2,16 @@
 
 [![CI](https://github.com/octoverse-id/octonomy-js/actions/workflows/ci.yml/badge.svg)](https://github.com/octoverse-id/octonomy-js/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/@octoverse-id/octonomy.svg)](https://www.npmjs.com/package/@octoverse-id/octonomy)
-[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](https://github.com/octoverse-id/octonomy-js/blob/main/LICENSE)
 
-The official TypeScript client for [Octonomy](https://github.com/octoverse-id/octonomy) — a
-multi-tenant, multi-application tag management and taxonomy service. A hand-written client
-for the REST API (**v2** by default, **v1** for servers older than 2.0.0) with no runtime dependencies
-(it uses the platform `fetch`), shipped as dual ESM + CJS with full type declarations.
+> **Server-side only, on Node.js 22 or later.** The client holds a service token, so it runs on your
+> servers, never in a browser.
 
-> **Status:** pre-release. Every REST operation of Octonomy server 3.2.2 is implemented: vocabularies,
-> tags, aliases, assignments, resource tags, audit logs and the health probes, plus webhook signature
-> verification. What comes next is in [`docs/roadmap.md`](docs/roadmap.md).
+The official TypeScript client for [Octonomy](https://github.com/octoverse-id/octonomy), a
+multi-tenant, multi-application tag management and taxonomy service. It covers every REST operation
+of Octonomy server 3.2.2 (the **v2** API by default, **v1** for servers older than 2.0.0), the health
+probes and webhook signature verification. It has no runtime dependencies (it uses the platform
+`fetch`) and ships as ESM and CommonJS with type declarations.
 
 ## Install
 
@@ -19,180 +19,178 @@ for the REST API (**v2** by default, **v1** for servers older than 2.0.0) with n
 npm install @octoverse-id/octonomy
 ```
 
-Requires Node.js 22 or later. Works in both ESM (`import`) and CommonJS (`require`).
+## Before you start
+
+> - **Node.js 22** or later.
+> - **An Octonomy server**, 2.0.0 or later (for an older one, set `apiVersion: "v1"`), or the
+>   [local dev server](#try-it-against-a-local-octonomy).
+> - **A service token** with the `tags:read` scope (`tags:write` to write, `audit:read` for audit
+>   logs), and **the tenant ID** it was issued for. Whoever operates your Octonomy server issues both.
+> - The examples read them from `OCTONOMY_BASE_URL`, `OCTONOMY_TOKEN` and `OCTONOMY_TENANT_ID`; the
+>   assignment example also reads `OCTONOMY_APPLICATION_ID`, an application in that tenant.
 
 ## Quickstart
 
-```ts
-import { Octonomy, ConflictError } from "@octoverse-id/octonomy";
+Save this as `quickstart.mjs` and run `node quickstart.mjs`:
 
-const client = new Octonomy({
-  baseUrl: "https://octonomy.example.com", // SDK appends /api/v2
-  token: "svc_live_...",                   // Authorization: Bearer
-  tenantId: "acme",                        // X-Tenant-ID
-});
+```js
+import { Octonomy } from "@octoverse-id/octonomy";
 
-try {
-  const tag = await client.tags.create({ name: "Featured", slug: "featured", type: "label" });
-  console.log("created tag", tag.id);
-} catch (error) {
-  if (error instanceof ConflictError) {
-    console.log("a tag with this (type, slug) already exists");
-  } else {
-    throw error;
-  }
+const {
+  OCTONOMY_BASE_URL: baseUrl = "",
+  OCTONOMY_TOKEN: token = "",
+  OCTONOMY_TENANT_ID: tenantId = "",
+} = process.env;
+
+const client = new Octonomy({ baseUrl, token, tenantId });
+
+const page = await client.tags.list({ type: "color" });
+console.log(`${page.pagination.count} color tags`);
+for (const tag of page.data) {
+  console.log(`- ${tag.slug}: ${tag.name}`);
 }
 ```
 
-A complete, runnable program lives in [`examples/quickstart.ts`](examples/quickstart.ts). With Docker,
-`make quickstart` runs it against a throwaway local Octonomy (see
-[`docs/development.md`](docs/development.md#a-real-octonomy-in-docker)).
+On the dev server's seeded tenant it prints:
 
-## Authentication and tenant scope
-
-Every request carries credentials from the constructor config:
-
-| Header | Source | Purpose |
-| ------ | ------ | ------- |
-| `Authorization: Bearer <token>` | `token` | Service token (scopes: `tags:read`, `tags:write`, `audit:read`) |
-| `X-Tenant-ID` | `tenantId` | Scopes every request to one tenant |
-| `X-Actor-ID` *(optional)* | `actorId` or per-call `{ actorId }` | Attributes mutations in the audit log |
-| `X-Namespace-Type`, `X-Namespace-ID` *(optional, v2)* | per-call `{ namespace }` | Scopes one request to a namespace in the tenant |
-| `X-Request-ID` *(optional)* | per-call `{ requestId }` | Correlates the call with server logs |
-
-Keep the token in server-side configuration. The client refuses to start where a browser `document`
-exists, since a browser would ship the token to every end user; a jsdom or happy-dom test suite should
-run SDK tests in the `node` environment, or set `allowBrowser: true` in tests only.
-
-```ts
-await client.tags.update(id, { isActive: false }, { actorId: "svc-catalog" });
+```text
+3 color tags
+- green: Green
+- maroon: Maroon
+- red: Red
 ```
 
-You can also pass:
+On a tenant with no color tags, it prints `0 color tags`.
+[`examples/quickstart.ts`](https://github.com/octoverse-id/octonomy-js/blob/main/examples/quickstart.ts)
+is the same program in TypeScript.
 
-- `apiVersion`: `"v2"` (the default, for servers 2.0.0 and later) or `"v1"` for an older server.
-- `timeout`: milliseconds allowed for each request, including reading the response body. The default
-  is 30000; `0` disables it. For a shorter deadline on one call, pass `{ signal }` in its options.
-- `userAgent`: replaces the default `octonomy-js/<version>`.
-- `fetch`: the `fetch` used for every request, to log, trace or proxy requests. It defaults to the
-  global `fetch`.
+## Try it against a local Octonomy
 
-## Calling methods
+With Docker and curl (macOS, Linux or WSL), a checkout runs the quickstart against a throwaway
+Octonomy:
 
-Every method takes its path ids first, then one params object for its query or body inputs, then the
-request options last:
+```bash
+git clone https://github.com/octoverse-id/octonomy-js.git
+cd octonomy-js
+npm ci --ignore-scripts
+make quickstart
+```
+
+The first run pulls the server image and boots it; later runs take a couple of seconds. The server
+listens on `127.0.0.1` only, `make examples` runs every example against it, and `make dev-server-down`
+removes it. See [`docs/development.md`](https://github.com/octoverse-id/octonomy-js/blob/main/docs/development.md#a-real-octonomy-in-docker).
+
+## If the first call fails
+
+| You get | It means | Fix |
+| ------- | -------- | --- |
+| `AuthenticationError` (403, `authentication_required`) | The token is missing, wrong, expired or revoked. | Use a current service token issued by this server. |
+| `ValidationError` (400, `tenant_mismatch`) | `tenantId` is not the tenant the token was issued for. | Use the token's tenant. |
+| `ForbiddenError` (403, `forbidden`) | The token lacks the scope the call needs, or a grant for its namespace. | `tags:read` to read, `tags:write` to write, `audit:read` for audit logs. |
+| `NotFoundError` (404) with no server message | `baseUrl` includes a path such as `/api` or `/api/v2`, or the server is older than 2.0.0. | Use the server's origin; for a server older than 2.0.0, add `apiVersion: "v1"`. |
+| `OctonomyMalformedResponseError`, `not_json` or `envelope` | Something other than the Octonomy API answered at `baseUrl`. | Check `baseUrl`. |
+| `OctonomyMalformedResponseError`, `decode`, naming a field | The server sent a model this release cannot decode (it is verified against server 3.2.2). | Upgrade the SDK, or report the field the message names. |
+| `OctonomyTransportError`, `network` (`causeCode` `ECONNREFUSED`) | Nothing listens at `baseUrl`. | Check its host and port, and that the server is up. |
+| `OctonomyConfigError`, `browser_runtime` | The code runs where a browser `document` exists. | Run it on a server; in a jsdom test, see [running in tests](https://github.com/octoverse-id/octonomy-js/blob/main/docs/guide.md#running-in-tests). |
+
+Every error's message ends with its `Fix:` sentence, and its `docsUrl` links its entry in
+[`docs/errors.md`](https://github.com/octoverse-id/octonomy-js/blob/main/docs/errors.md).
+
+## Runtime support
+
+| | Node.js 22 and 24 | Deno, Bun, edge runtimes | Browsers |
+| - | ----------------- | ------------------------ | -------- |
+| `Octonomy` | tested | not verified | refused |
+| `OctonomyHealth` | tested | not verified | not refused (it holds no token), not supported |
+| `verifyWebhook` | tested | not verified; needs Web Crypto | not refused, not supported: the signing secret belongs on your server |
+
+`Octonomy` refuses to start where a browser `document` exists. That is a diagnostic, not a security
+boundary: a token in browser-delivered code is exposed before the constructor runs, and Web Workers
+and React Native are not detected. Keep the token in server-only configuration, and send it over
+`https://`: over `http://` it travels in cleartext, which is fit only for `localhost` or a private
+network you trust.
+
+## Tasks
+
+| To | See |
+| -- | --- |
+| configure the client | [Setting up a client](https://github.com/octoverse-id/octonomy-js/blob/main/docs/guide.md#setting-up-a-client) |
+| read or write in one application or namespace | [Scoping](https://github.com/octoverse-id/octonomy-js/blob/main/docs/guide.md#scoping-applications-and-namespaces) |
+| find every method and its endpoint | [`docs/api.md`](https://github.com/octoverse-id/octonomy-js/blob/main/docs/api.md#methods) |
+| read every page of a list | [Walking every page](https://github.com/octoverse-id/octonomy-js/blob/main/docs/guide.md#walking-every-page-and-resuming) |
+| retry safely after a timeout | [Reconciling an uncertain write](https://github.com/octoverse-id/octonomy-js/blob/main/docs/guide.md#reconciling-an-uncertain-write) |
+| check the server's health | [Health probes](https://github.com/octoverse-id/octonomy-js/blob/main/docs/api.md#health-probes) |
+| receive a webhook | [Receiving a webhook](https://github.com/octoverse-id/octonomy-js/blob/main/docs/guide.md#receiving-a-webhook) |
+| test code that uses the SDK | [Running in tests](https://github.com/octoverse-id/octonomy-js/blob/main/docs/guide.md#running-in-tests) |
+| log, trace or retry requests | [Wrapping the injected fetch](https://github.com/octoverse-id/octonomy-js/blob/main/docs/guide.md#wrapping-the-injected-fetch) |
+| go through a proxy | [Proxies](https://github.com/octoverse-id/octonomy-js/blob/main/docs/guide.md#sending-requests-through-a-proxy) |
+| upgrade from 0.1.0 | [`docs/migration.md`](https://github.com/octoverse-id/octonomy-js/blob/main/docs/migration.md) |
+
+## Authentication and tenant
+
+Every request carries the config's credentials:
+
+| Header | From | Purpose |
+| ------ | ---- | ------- |
+| `Authorization: Bearer <token>` | `token` | the service token |
+| `X-Tenant-ID` | `tenantId` | the tenant every request is scoped to |
+| `X-Actor-ID` | `actorId`, or a call's own | who made a write, in the audit log |
+| `X-Namespace-Type`, `X-Namespace-ID` | a call's `{ namespace }` (v2) | one request's namespace |
+| `X-Request-ID` | a call's `{ requestId }` | correlates the call with the server's logs |
+
+More: [Setting up a client](https://github.com/octoverse-id/octonomy-js/blob/main/docs/guide.md#setting-up-a-client) and [correlating requests](https://github.com/octoverse-id/octonomy-js/blob/main/docs/guide.md#correlating-requests).
+
+## API version and namespaces
+
+The client targets `/api/v2`; pass `apiVersion: "v1"` for a server older than 2.0.0. A namespace is
+set per call, in the options, last; a call without one reads or writes the tenant-wide rows:
 
 ```ts
 const scoped = { namespace: { type: "merchant", id: "store-42" } };
 
-await client.tags.get(tagId, { applicationId: "storefront" }, scoped);
-await client.tags.list({ type: "label", includeGlobal: true }, scoped);
-await client.tags.update(tagId, { applicationId: "storefront", isActive: false }, {
-  ...scoped,
-  actorId: "svc-catalog",
-});
-await client.tags.delete(tagId, { applicationId: "storefront" }, scoped); // deactivates the tag
+await client.tags.list({ applicationId: "storefront", includeGlobal: true }, scoped);
 ```
 
-A namespace is set per call; there is no client-wide default, so a call that leaves it out reads or
-writes the tenant-wide data. A call the SDK can tell is wrong rejects with `OctonomyUsageError` before
-anything is sent: request options inside the params object (the audit-log lists' `actorId` is a
-filter there, not the option), an extra argument (such as
-`tags.delete(id, {}, {}, scoped)`, whose options sit one position too late), a key the method does not
-accept, a namespace or `includeGlobal` on a v1 client, a malformed namespace, or an id of `""`, `.` or
-`..`. Its `reason` names the defect and its `fix` says what to change.
+More: [Scoping](https://github.com/octoverse-id/octonomy-js/blob/main/docs/guide.md#scoping-applications-and-namespaces).
 
-## Proxies
+## Partial updates
 
-Node's global `fetch` does not read `HTTP_PROXY` or `HTTPS_PROXY` on its own. To send requests through
-a proxy, inject the `undici` package's `fetch` with its `ProxyAgent`, so both come from one package:
-
-```bash
-npm install undici@8   # undici 8 needs Node.js 22.19.0 or later
-```
+`update()` sends only the keys you set; `null` clears a field that may be empty:
 
 ```ts
-import { Octonomy } from "@octoverse-id/octonomy";
-import { ProxyAgent, fetch as undiciFetch } from "undici";
-
-const dispatcher = new ProxyAgent("http://proxy.internal:3128");
-
-const client = new Octonomy({
-  baseUrl: "https://octonomy.example.com",
-  token: "svc_live_...",
-  tenantId: "acme",
-  fetch: (url, init) => undiciFetch(url, { ...init, dispatcher }),
-});
+await client.tags.update(tagId, { description: null }, { actorId: "svc-catalog" });
 ```
 
-Node.js 22.21+ and 24.5+ also accept `node --use-env-proxy`, which makes the global `fetch` apply
-those variables. The SDK works with it but does not rely on it: earlier 22.x and 24.x releases lack
-the flag.
+More: [Partial updates](https://github.com/octoverse-id/octonomy-js/blob/main/docs/guide.md#partial-updates).
 
 ## Errors
 
-Every error extends `OctonomyError` and carries `fix`, the corrective action (also the message's
-closing `Fix:` sentence), and `docsUrl`, its entry in [`docs/errors.md`](docs/errors.md). Errors from a
-request also carry:
-
-- `sideEffects`: `"none"` (nothing changed on the server), `"complete"` (the write was applied but
-  its response could not be decoded) or `"unknown"` (the write may have been applied: the message
-  names the read to run before retrying);
-- `retryable`: true only when resending the request unchanged is safe. The SDK never retries on its
-  own;
-- `context`: the request's method, path, query, namespace and origin, never the token, headers or
-  body.
-
-Non-2xx responses reject with a typed subclass of `ApiError`, exposing `statusCode`, `code`,
-`serverMessage`, `details` and `requestId`:
+A non-2xx answer rejects with a subclass of `ApiError` (`NotFoundError`, `ConflictError`,
+`ValidationError`, `AuthenticationError`, `ForbiddenError`, ...); no answer, with
+`OctonomyTransportError`; an unusable 2xx, with `OctonomyMalformedResponseError`. A call the SDK can
+tell is wrong rejects with `OctonomyUsageError` before anything is sent.
 
 ```ts
-import { ErrorCode, isApiError, NotFoundError, ValidationError } from "@octoverse-id/octonomy";
+import { isApiError, NotFoundError } from "@octoverse-id/octonomy";
 
 try {
-  await client.tags.get(id);
+  await client.tags.get(tagId);
 } catch (error) {
-  if (error instanceof NotFoundError) {
-    // 404
-  } else if (error instanceof ValidationError) {
-    console.log(error.details); // server data, with the token removed
-  } else if (isApiError(error, ErrorCode.NamespacedWritesDisabled)) {
-    // error.code is narrowed to "namespaced_writes_disabled"
-  }
+  if (error instanceof NotFoundError) console.log("no such tag");
+  else if (isApiError(error, "validation_error")) console.log(error.details);
+  else throw error;
 }
 ```
 
-A bad config throws `OctonomyConfigError` from the constructor, and a call the SDK can tell is wrong
-rejects with `OctonomyUsageError` before anything is sent. Both carry a `reason` and a `fix`, and
-neither shows your token.
-
-A request that gets no usable response rejects with `OctonomyTransportError`. Its `reason` is
-`network` (with the platform error code, such as `ECONNREFUSED`, in `causeCode`), `timeout`,
-`aborted`, `redirect` (the SDK never follows one; the message names only the target's origin) or
-`fetch_threw` (an injected `fetch` threw something other than a network error). It never carries the
-underlying error, which can hold your token. Check `sideEffects` before retrying a write: a timeout
-leaves it `"unknown"`.
-
-A 2xx response the SDK cannot use (not JSON, missing the `{data}` / `{data, pagination}` envelope
-its endpoint guarantees, larger than 16 MiB, or a status the operation does not answer, such as a 200
-to a delete) rejects with `OctonomyMalformedResponseError` instead of returning an empty model. It
-usually means `baseUrl` is not the Octonomy API, or the server runs a release this SDK does not
-support.
-
-`instanceof` holds even when an app loads both the ESM and the CommonJS build of the SDK.
+A request error says whether it changed anything (`sideEffects`) and whether resending it is safe
+(`retryable`); the SDK never retries on its own. **A write that timed out or lost its connection has
+an unknown outcome (`sideEffects: "unknown"`): re-read before you retry it.** More:
+[Errors and retries](https://github.com/octoverse-id/octonomy-js/blob/main/docs/guide.md#errors-and-retries)
+and [`docs/errors.md`](https://github.com/octoverse-id/octonomy-js/blob/main/docs/errors.md).
 
 ## Pagination
 
-List methods resolve to a `Page<T>` with `data` (an array of models) and `pagination`
-(limit, offset, count, next, previous):
-
-```ts
-const page = await client.tags.list({ type: "label", limit: 50 });
-console.log(page.data.length, "of", page.pagination.count);
-```
-
-Each list method has a `walk()` beside it that reads every page and yields one item at a time,
-requesting the next page only when it needs it:
+A list method resolves to one `Page<T>`; `walk()` beside it yields every item, page by page:
 
 ```ts
 for await (const tag of client.tags.walk({ type: "label" })) {
@@ -200,35 +198,33 @@ for await (const tag of client.tags.walk({ type: "label" })) {
 }
 ```
 
-A failure after the first page throws `OctonomyWalkInterruptedError`; pass its `reachedOffset` back
-as `startOffset` to resume. [`docs/api.md`](docs/api.md#walking-every-page) has the details.
+More: [Walking every page](https://github.com/octoverse-id/octonomy-js/blob/main/docs/guide.md#walking-every-page-and-resuming).
 
-## Health probes
+## Resources
 
-`client.health.live()` and `client.health.ready()` probe the server at `{baseUrl}/health/*`, with no
-credentials. A process that only checks the server can use `new OctonomyHealth({ baseUrl })`, which
-holds no token. An outage arrives either as `ok: false` (the server answered 503 `unavailable`) or as
-a rejection (no answer, or an answer without a `status`, such as a proxy's 502), so a readiness check
-handles both:
+| Resource | Methods |
+| -------- | ------- |
+| Vocabularies (`client.vocabularies`) | create, get, list, walk, update, delete |
+| Tags (`client.tags`) | create, get, list, walk, update, delete, resolve; listAliases, listResources, listAuditLogs and their walks |
+| Tag aliases (`client.aliases`) | create, get, list, walk, update, delete |
+| Assignments (`client.assignments`) | create, remove, bulkAssign, bulkRemove |
+| Resource tags (`client.resources`) | listTags, walkTags, replaceTags; listAuditLogs and its walk |
+| Audit logs (`client.auditLogs`, scope `audit:read`) | list, walk |
+| Health (`client.health`, or `OctonomyHealth` without a token) | live, ready |
+| Webhooks | `verifyWebhook`, `verifyWebhookDetailed` |
 
-```ts
-import { OctonomyHealth } from "@octoverse-id/octonomy";
+A delete deactivates: the row is kept with `isActive: false`. A slug `tags.resolve` cannot match is a
+`ValidationError`, not a `NotFoundError`. `resources.replaceTags` with no tags removes every tag the
+resource has in that application and namespace. More:
+[Deletes, removes and replaces](https://github.com/octoverse-id/octonomy-js/blob/main/docs/guide.md#deletes-removes-and-replaces)
+and [`docs/api.md`](https://github.com/octoverse-id/octonomy-js/blob/main/docs/api.md).
 
-const health = new OctonomyHealth({ baseUrl: process.env.OCTONOMY_BASE_URL ?? "" });
+## Health
 
-async function isReady(): Promise<boolean> {
-  try {
-    return (await health.ready({ signal: AbortSignal.timeout(2000) })).ok;
-  } catch (error) {
-    const { code, reason } = error as { code?: string; reason?: string };
-    console.warn("octonomy not ready:", code ?? reason);
-    return false;
-  }
-}
-```
-
-A probe is unauthenticated, so it does not prove which server answered: make one authenticated read
-at startup as well. See [`docs/api.md`](docs/api.md#health-probes).
+`client.health.ready()`, or `new OctonomyHealth({ baseUrl })` without a token, resolves `ok: false`
+when the server answers that it is not ready, and rejects when nothing usable answers. A probe is
+unauthenticated, so make one authenticated read at startup as well. More:
+[Health probes](https://github.com/octoverse-id/octonomy-js/blob/main/docs/api.md#health-probes).
 
 ## Webhooks
 
@@ -237,65 +233,39 @@ at startup as well. See [`docs/api.md`](docs/api.md#health-probes).
 ```ts
 import { verifyWebhook } from "@octoverse-id/octonomy";
 
-export async function POST(request: Request): Promise<Response> {
-  const rawBody = await request.arrayBuffer();
-  const valid = await verifyWebhook({
-    secret: process.env.OCTONOMY_WEBHOOK_SIGNING_SECRET ?? "",
-    signatureHeader: request.headers.get("X-Octonomy-Signature"),
-    rawBody,
-  });
-  if (!valid) return new Response(null, { status: 401 });
-  const event = JSON.parse(new TextDecoder().decode(rawBody));
-  // ... dedupe on event.id, then do the work
-  return new Response(null, { status: 202 });
-}
+const rawBody = await request.arrayBuffer();
+const valid = await verifyWebhook({
+  secret: process.env.OCTONOMY_WEBHOOK_SIGNING_SECRET ?? "",
+  signatureHeader: request.headers.get("X-Octonomy-Signature"),
+  rawBody,
+});
 ```
 
-The same event can arrive more than once: the server retries a failed delivery, and can deliver one
-again even after your 2xx. The signature has no timestamp either, so dedupe on the signed body's
-`id`. `verifyWebhookDetailed` says why a signature failed. See
-[`docs/api.md`](docs/api.md#webhooks) for the Express and Fastify recipes, rotation and a checklist,
-and [`examples/webhook-receiver.ts`](examples/webhook-receiver.ts) for a complete receiver.
+The same event can arrive more than once, so dedupe on the signed body's `id`. More:
+[Receiving a webhook](https://github.com/octoverse-id/octonomy-js/blob/main/docs/guide.md#receiving-a-webhook).
 
-## Implemented resources
+## Testing
 
-| Resource | Status |
-| -------- | ------ |
-| Vocabularies (`client.vocabularies`) | ✅ create / get / list / walk / update / delete |
-| Tags (`client.tags`) | ✅ create / get / list / walk / update / delete, listAliases / walkAliases, listResources / walkResources, listAuditLogs / walkAuditLogs, resolve |
-| Tag aliases (`client.aliases`) | ✅ create / get / list / walk / update / delete |
-| Assignments (`client.assignments`) | ✅ create / remove / bulkAssign / bulkRemove |
-| Resource tags (`client.resources`) | ✅ listTags / walkTags / replaceTags, listAuditLogs / walkAuditLogs |
-| Audit logs (`client.auditLogs`, scope `audit:read`) | ✅ list / walk |
-| Health (`client.health`, or `OctonomyHealth` without credentials) | ✅ live / ready |
-| Webhooks (`verifyWebhook`, `verifyWebhookDetailed`) | ✅ signature verification |
-
-## Common commands
-
-```bash
-npm test            # vitest
-npm run check       # biome + tsc + vitest
-npm run build       # tsup -> dual ESM + CJS + .d.ts
-make quickstart     # run examples/quickstart.ts against a local Octonomy in Docker
-make help           # list all targets
-```
+Inject a `fetch` that answers from your test's data, with the server's full response shape; in a
+jsdom or happy-dom suite, run SDK tests in the `node` environment. More:
+[Running in tests](https://github.com/octoverse-id/octonomy-js/blob/main/docs/guide.md#running-in-tests).
 
 ## Documentation
 
-- [Architecture](docs/architecture.md) — how the client is layered.
-- [API mapping](docs/api.md) — SDK methods ↔ Octonomy endpoints, auth, scopes.
-- [Development](docs/development.md) — setup, quality gates, testing.
-- [Versioning](docs/versioning.md) — SemVer policy and which server contract this SDK targets.
-- [Release](docs/release.md) — the release runbook: staged npm publishing, approval and recovery.
-- [Roadmap](docs/roadmap.md) — what comes next, and the recipe for adding an endpoint.
-- [CHANGELOG](CHANGELOG.md)
+- [Guide](https://github.com/octoverse-id/octonomy-js/blob/main/docs/guide.md): task walkthroughs.
+- [API mapping](https://github.com/octoverse-id/octonomy-js/blob/main/docs/api.md): methods, endpoints, signatures and models.
+- [Errors](https://github.com/octoverse-id/octonomy-js/blob/main/docs/errors.md): every error and refusal, with its Fix.
+- [Migration](https://github.com/octoverse-id/octonomy-js/blob/main/docs/migration.md): from 0.1.0.
+- [Versioning](https://github.com/octoverse-id/octonomy-js/blob/main/docs/versioning.md): SemVer, supported servers and Node.js lines.
+- [Architecture](https://github.com/octoverse-id/octonomy-js/blob/main/docs/architecture.md) and [development](https://github.com/octoverse-id/octonomy-js/blob/main/docs/development.md): for contributors.
+- [CHANGELOG](https://github.com/octoverse-id/octonomy-js/blob/main/CHANGELOG.md)
 
-## Contributing & security
+## Contributing and security
 
-See [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), and
-[SECURITY.md](SECURITY.md). The repository follows
-[Conventional Branch](https://conventional-branch.github.io/) naming and Semantic Versioning.
+See [CONTRIBUTING.md](https://github.com/octoverse-id/octonomy-js/blob/main/CONTRIBUTING.md),
+[CODE_OF_CONDUCT.md](https://github.com/octoverse-id/octonomy-js/blob/main/CODE_OF_CONDUCT.md) and
+[SECURITY.md](https://github.com/octoverse-id/octonomy-js/blob/main/SECURITY.md).
 
 ## License
 
-Apache License 2.0 — see [LICENSE](LICENSE).
+Apache License 2.0: see [LICENSE](https://github.com/octoverse-id/octonomy-js/blob/main/LICENSE).

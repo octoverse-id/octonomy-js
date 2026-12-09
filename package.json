@@ -51,7 +51,8 @@
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
     "format": "biome format --write .",
-    "check": "biome check . && tsc --noEmit && vitest run"
+    "check": "biome check . && tsc --noEmit && vitest run && npm run check:docs",
+    "check:docs": "tsup && tsx scripts/check-docs.ts"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "0.18.5",

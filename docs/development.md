@@ -26,7 +26,8 @@ npm run format      # apply formatting
 npm run typecheck   # tsc --noEmit
 npm test            # Vitest
 npm run build       # tsup -> dual ESM + CJS + .d.ts
-npm run check       # lint + typecheck + test (fast pre-push gate)
+npm run check:docs  # build, then type-check the README and guide snippets and check their links
+npm run check       # lint + typecheck + test + check:docs (the pre-push gate)
 ```
 
 Release and packaging checks (CI's static job runs the first three):
@@ -37,7 +38,7 @@ make package-check          # build, pack ONE tarball and check it: its files, n
 make release-tooling-check  # prove the release scripts pass and fail as documented
 make actionlint             # lint the workflows (actionlint on PATH; with shellcheck, their scripts)
 make shellcheck             # lint scripts/*.sh and scripts/octonomy-dev-server (shellcheck on PATH)
-make version-check          # the version stamps, CHANGELOG and README install line agree (TAG=<tag>)
+make version-check          # the version stamps, CHANGELOG, README install line and README link pins agree (TAG=<tag>)
 make promotion-check TAG=vX.Y.Z  # a stable release changes only release metadata since its last rc
 ```
 
@@ -77,15 +78,19 @@ of the script lists what this copy adds.
 
 ```bash
 make quickstart        # run examples/quickstart.ts, booting the dev server first if none is up
+make examples          # run every example twice; fails when a second run prints something else
 make dev-server        # boot a fresh one and print its OCTONOMY_* variables as exports
 make dev-server-down   # remove it
 scripts/octonomy-dev-server run path/to/script.ts   # any script, with OCTONOMY_BASE_URL,
                                                     # OCTONOMY_TOKEN, OCTONOMY_TENANT_ID set
 ```
 
-A first boot takes about a minute once Docker has the images; a warm `make quickstart` takes under
-a second. `run` executes the checkout's own `tsx`, never a package npx would fetch. Against your own
-server, set the variables yourself and run `npx --no-install tsx examples/quickstart.ts`.
+A first boot takes about a minute once Docker has the images; a warm `make quickstart` takes about
+two seconds, its build included. `run` executes the checkout's own `tsx`, never a package npx would
+fetch. The examples import `@octoverse-id/octonomy`; the Make targets point `tsx` at
+`examples/tsconfig.json`, which resolves it to the built `dist/` as a user's code would. Against your
+own server, set the variables yourself and run
+`npm run build && TSX_TSCONFIG_PATH=examples/tsconfig.json npx --no-install tsx examples/quickstart.ts`.
 
 **The integration suite** (the harness, `127.0.0.1:8000`):
 

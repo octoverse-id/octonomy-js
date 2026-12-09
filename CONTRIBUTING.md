@@ -25,9 +25,13 @@ npm run lint        # Biome (lint + format check)
 npm run typecheck   # tsc --noEmit
 npm test            # Vitest
 npm run build       # tsup (dual ESM + CJS + .d.ts)
+npm run check:docs  # builds, then type-checks the README and guide snippets and checks their links
 ```
 
-`npm run check` bundles lint + typecheck + test; `make release-check` runs the full pre-release gate.
+`npm run check` bundles lint + typecheck + test + the docs check; `make release-check` runs the full
+pre-release gate. With Docker and curl, `make examples` runs every example in `examples/` twice
+against a local Octonomy, and `make harness-up && make test-integration` runs the integration suite
+([docs/development.md](docs/development.md#a-real-octonomy-in-docker)).
 Apply formatting/lint fixes with `npm run format` or `npm run lint:fix`.
 
 ## Coding conventions
@@ -37,13 +41,15 @@ These mirror [AGENTS.md](AGENTS.md):
 - `strict` TypeScript, **no `any`** (use `unknown` + narrowing from `src/internal.ts`).
 - **No runtime dependencies**; the transport uses the platform `fetch`.
 - One file per resource service (`src/resources/*.ts`), reached from a property on `Octonomy`.
-- Methods take required inputs first, `options?: RequestOptions` last; all return `Promise`.
+- Methods take path ids first, then one params object, then `options?: RequestOptions` last; all
+  return `Promise`, except the `walk*()` methods, which return an async iterator.
 - Services read a 2xx only through `Transport.one()` / `many()` / `none()`, which check the
   `{data}` / `{data, pagination}` envelope; list methods return `Page<T>`.
 - Non-2xx responses reject with typed errors extending `ApiError`; never return error codes.
 - Public types are camelCase; per-resource mappers translate to/from the snake_case wire format and
   omit `undefined` keys.
-- Keep types faithful to `docs/openapi.yaml`; document any deliberate divergence.
+- Keep types faithful to the vendored specs, `docs/openapi-v2.yaml` and `docs/openapi.yaml`; where
+  the server differs, follow the server and add a row to `docs/spec-divergences.md`.
 - Every public export has a doc comment, and is re-exported from `src/index.ts`.
 
 ## Testing expectations
@@ -53,6 +59,9 @@ These mirror [AGENTS.md](AGENTS.md):
 - Replay success responses from the captured server fixtures in `test/fixtures/`; never hand-write a
   success body.
 - Cover success, the list envelope + camelCase mapping, and error→class mapping.
+- A resource also gets integration tests in `test/integration/`, run against a real Octonomy.
+- Snippets in the README and `docs/guide.md` must type-check; examples import
+  `@octoverse-id/octonomy`, never `../src`, and must print the same output when run twice.
 
 ## Branches, commits, and PRs
 

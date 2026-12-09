@@ -149,8 +149,8 @@ const SERVER_ENTRIES: Readonly<Record<ErrorCodeValue, ErrorEntry>> = {
     "tenant_mismatch",
     "ValidationError",
     "never",
-    "A row the request names belongs to another tenant.",
-    "use ids from this client's tenant (`tenantId`).",
+    "The token is not granted the tenant the request names in `X-Tenant-ID`.",
+    "set `tenantId` to the tenant this token was issued for, or use a token granted that tenant.",
   ),
   application_mismatch: entry(
     "server",
@@ -252,7 +252,7 @@ const TRANSPORT_ENTRIES: Readonly<Record<TransportErrorReason, ErrorEntry>> = {
     "The connection failed before a complete response arrived; `causeCode` names the platform " +
       "error.",
     "check that `baseUrl` is reachable from this host: DNS, TLS, firewalls and any proxy between " +
-      "them (see the README's Proxies section).",
+      'them (docs/guide.md, "Sending requests through a proxy").',
   ),
   timeout: entry(
     "transport",

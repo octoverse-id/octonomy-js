@@ -1,0 +1,9 @@
+{
+  // Running an example (`make examples`, `make quickstart`) uses this config, which
+  // drops the root's `paths` mapping: `@octoverse-id/octonomy` then resolves through
+  // the package's own `exports` to the built dist/, as it would in a consumer
+  // project (DX-4). Build first.
+  "extends": "../tsconfig.json",
+  "compilerOptions": { "paths": {} },
+  "include": ["."]
+}

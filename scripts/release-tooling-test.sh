@@ -28,7 +28,8 @@ write_stamp() { # DIR VERSION: package.json, the lockfile's two copies, src/vers
   local install="npm install $name"
   [[ $2 == *-* ]] && install="npm install $name@next"
   # shellcheck disable=SC2016 # Markdown fences, not shell
-  printf '# SDK\n\n```bash\n%s\n```\n\nUsage.\n' "$install" >"$1/README.md"
+  printf '# SDK\n\n```bash\n%s\n```\n\nUsage: [guide](https://github.com/octoverse-id/octonomy-js/blob/v%s/docs/guide.md).\n' \
+    "$install" "$2" >"$1/README.md"
 }
 remove_stamp() { rm -f "$1/package.json"; }
 # ------------------------------------------------------------------------------------------------
@@ -133,6 +134,8 @@ lock_change() { perl -pi -e 's/"lockfileVersion": 3/"lockfileVersion": 2/' "$rep
 version_ts_change() { printf 'export const extra = 1;\n' >>"$repo/src/version.ts"; }
 readme_prose() { printf 'A new paragraph.\n' >>"$repo/README.md"; }
 readme_deleted() { rm "$repo/README.md"; }
+readme_link_main() { perl -pi -e 's{/blob/v1\.0\.0/}{/blob/main/}' "$repo/README.md"; }
+readme_link_target() { perl -pi -e 's{/docs/guide\.md}{/docs/api.md}' "$repo/README.md"; }
 promote "version-only" 0 noop
 promote "a new source file" 1 code_change
 promote "an edited file" 1 feature_edit
@@ -141,6 +144,8 @@ promote "a lockfile change beyond the version" 1 lock_change
 promote "src/version.ts beyond the literal" 1 version_ts_change
 promote "README prose" 1 readme_prose
 promote "a deleted README" 1 readme_deleted
+promote "a README link pinned to a branch" 1 readme_link_main
+promote "a README link to another file" 1 readme_link_target
 
 g switch -q --detach "$m1"
 write_stamp "$repo" 1.0.0
@@ -184,6 +189,15 @@ expect 1 "an alpha whose README installs the stable line" -- "$scripts/version-c
 g checkout -q -f "$m1"
 printf '\nnpm install %s\n' "$name" >>"$repo/README.md"
 expect 1 "an alpha whose README also keeps the stable line" -- "$scripts/version-check.sh" "" "$repo"
+g checkout -q -f "$m1"
+perl -pi -e 's{/blob/v[^/]+/}{/blob/main/}' "$repo/README.md"
+expect 1 "an alpha whose README links to main" -- "$scripts/version-check.sh" "" "$repo"
+g checkout -q -f "$m1"
+perl -pi -e 's{/blob/v[^/]+/}{/blob/v0.1.0/}' "$repo/README.md"
+expect 1 "an alpha whose README links to another release's tag" -- "$scripts/version-check.sh" "" "$repo"
+g checkout -q -f "$m1"
+printf '[tree](https://github.com/octoverse-id/octonomy-js/tree/v1.0.0-alpha.10/docs)\n' >>"$repo/README.md"
+expect 1 "an alpha whose README links to a tag that shares its prefix" -- "$scripts/version-check.sh" "" "$repo"
 g checkout -q -f "$rc1"
 expect 0 "agreeing rc stamps" -- "$scripts/version-check.sh" 1.0.0-rc.1 "$repo"
 g checkout -q -f "$final"

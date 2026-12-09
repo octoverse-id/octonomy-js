@@ -19,7 +19,7 @@
  * stalled past the claim timeout.
  */
 
-import { verifyWebhook } from "../src";
+import { verifyWebhook } from "@octoverse-id/octonomy";
 
 /** Where a delivery's id and its work are recorded. */
 export interface DeliveryStore {

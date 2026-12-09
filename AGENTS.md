@@ -157,7 +157,15 @@ stays a faithful, ergonomic client.
   `make release-tooling-check`, `make actionlint` and `make shellcheck`; each release script's documented exit codes
   are tested in `scripts/release-tooling-test.sh`.
 - Keep the README quickstart, `examples/quickstart.ts`, and `package.json`/`Makefile` scripts current
-  with the public API.
+  with the public API. Each topic has one home: the README links to `docs/guide.md` for walkthroughs
+  and to `docs/api.md` for reference. `make check` type-checks every `ts`/`js` block in the README and
+  the guide against the built package and checks their links (`scripts/check-docs.ts`); mark a block
+  that needs an uninstalled package with `<!-- docs-check: skip (<reason>) -->`. The README's links
+  into the repository are absolute, because npm shows it without `docs/`: `blob/main/` between
+  releases, and a release PR pins them to `blob/v<version>/` (`make version-check` enforces it).
+- Examples import `@octoverse-id/octonomy`, never `../src`, and find what an earlier run made rather
+  than re-create it: `make examples` runs each twice against the dev server and fails when the outputs
+  differ.
 - To target a new server release, vendor both specs from its tag and the fixtures octonomy-php
   captured from it, update `test/vendored.json` (repository, commit, upstream path, sha256 per file)
   and run `make verify-corpus`. Record the release in `docs/versioning.md` and review

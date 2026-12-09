@@ -10,6 +10,7 @@ import type { RequestOptions } from "../request";
 export interface Vocabulary {
   id: string;
   tenantId: string;
+  /** The vocabulary's application; null shares it across the tenant. */
   applicationId: string | null;
   /**
    * The namespace the vocabulary belongs to (v2), such as `{ type: "merchant", id }`
@@ -33,6 +34,7 @@ export interface Vocabulary {
 export interface VocabularyCreateParams {
   name: string;
   slug: string;
+  /** The vocabulary's application; null or absent shares it across the tenant. */
   applicationId?: string | null;
   description?: string | null;
   /** A JSON object; the server refuses null. */
@@ -62,9 +64,17 @@ export interface VocabularyUpdateParams {
 
 /** Filters and paging for the vocabulary list. */
 export interface VocabularyListParams extends ListOptions {
+  /**
+   * Only this application's rows, and the rows shared across the tenant
+   * unless `includeShared` is false.
+   */
   applicationId?: string;
+  /**
+   * With `applicationId`, false leaves out the rows shared across the tenant
+   * (those with no application). Default true.
+   */
   includeShared?: boolean;
-  /** v2 only: lets a namespaced list also return global (tenant-shared) vocabularies. */
+  /** v2 only: lets a namespaced list also return global (outside any namespace) vocabularies. */
   includeGlobal?: boolean;
   isActive?: boolean;
   /** Free-text search, sent as the server's `q`. */
@@ -84,7 +94,7 @@ export interface VocabularyWalkParams
 export interface VocabularyGetParams {
   /** Scopes the read to an application; a token granted only some applications must name one. */
   applicationId?: string;
-  /** v2 only: lets a namespaced read reach a global (tenant-shared) vocabulary. */
+  /** v2 only: lets a namespaced read reach a global (outside any namespace) vocabulary. */
   includeGlobal?: boolean;
 }
 
@@ -210,7 +220,15 @@ export class VocabularyService {
     this.#caller = caller;
   }
 
-  /** Create a vocabulary (POST /vocabularies). */
+  /**
+   * Create a vocabulary (POST /vocabularies) and resolve to it. A slug already
+   * used in its scope rejects with a ConflictError.
+   *
+   * A create is not idempotent: when one rejects with `sideEffects:
+   * "unknown"` (a timeout, say), the vocabulary may exist. List by `slug` in the
+   * same application and namespace before resending it (docs/guide.md,
+   * "Reconciling an uncertain write").
+   */
   create(params: VocabularyCreateParams, options?: RequestOptions | null): Promise<Vocabulary> {
     // biome-ignore lint/complexity/noArguments: the surplus-argument check reads them (DX-7)
     return this.#caller.call(VOCABULARY_OPERATIONS.create, [params, options], arguments);
@@ -273,7 +291,9 @@ export class VocabularyService {
 
   /**
    * Deactivate a vocabulary (DELETE /vocabularies/{id}). Octonomy treats
-   * deletion as deactivation; the record and its history are retained.
+   * deletion as deactivation; the record and its history are retained. It
+   * resolves when the server answers 204, as it does for a vocabulary already
+   * inactive.
    */
   delete(
     id: string,
