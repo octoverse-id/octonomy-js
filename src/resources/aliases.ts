@@ -58,11 +58,11 @@ export interface TagAliasGetParams {
  * Inputs for updating an alias. Body fields are sent only when set. `tagId`
  * re-points the alias to another tag in its scope. Every update checks the
  * alias's tag, so while that tag is inactive any update rejects with a
- * ValidationError on `tag_id`: re-point the alias, or reactivate the tag. `applicationId` is not a
- * body field: it is sent as the `application_id` query parameter and names
- * the application the request is scoped to, as for `get()` and `delete()`. An
- * alias's application is fixed at creation; the server answers a move with
- * 409 `scope_immutable`.
+ * ValidationError on `tag_id`: re-point the alias, or reactivate the tag.
+ * `applicationId` is not a body field: it is sent as the `application_id`
+ * query parameter and names the application the request is scoped to, as for
+ * `get()` and `delete()`. An alias's application is fixed at creation; the
+ * server answers a move with 409 `scope_immutable`.
  */
 export interface TagAliasUpdateParams {
   tagId?: string;
