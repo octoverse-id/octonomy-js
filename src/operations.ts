@@ -6,10 +6,12 @@
  */
 
 import type { Operation } from "./operation";
+import { ALIAS_OPERATIONS } from "./resources/aliases";
 import { TAG_OPERATIONS } from "./resources/tags";
 import { VOCABULARY_OPERATIONS } from "./resources/vocabularies";
 
 export const OPERATIONS: readonly Operation<unknown>[] = [
   ...Object.values(VOCABULARY_OPERATIONS),
   ...Object.values(TAG_OPERATIONS),
+  ...Object.values(ALIAS_OPERATIONS),
 ];

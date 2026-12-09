@@ -43,7 +43,11 @@ Method names follow one verb rule:
 | `list` | Reads one page of a collection (`limit`, `offset`) and returns a `Page`. |
 | `walk` | Reads every page of a collection, yielding one item at a time (see [Walking every page](#walking-every-page)). |
 | `update` | Changes the fields of one resource by id; only the keys you set are sent. |
-| `delete` | Deactivates one resource by id (Octonomy never hard-deletes a tag or vocabulary). |
+| `delete` | Deactivates one resource by id (Octonomy never hard-deletes a tag, vocabulary or alias). |
+| `resolve` | Finds the one resource a slug names (`tags.resolve`). |
+
+A method on one resource's sub-collection names it after the verb: `tags.listAliases(tagId)` and
+`tags.walkAliases(tagId)` read the aliases of one tag.
 
 ## Methods
 
@@ -61,6 +65,15 @@ Method names follow one verb rule:
 | `client.tags.walk(params?, options?)` | GET | `/tags` | query: as `list()`, with `pageSize` → `limit` and `startOffset` → `offset` in place of those two; one request per page |
 | `client.tags.update(id, params, options?)` | PATCH | `/tags/{id}` | query: `applicationId`; body: `name`, `slug`, `type`, `description`, `parentId`, `vocabularyId`, `metadata`, `isActive`, all optional |
 | `client.tags.delete(id, params?, options?)` | DELETE | `/tags/{id}` | query: `applicationId` |
+| `client.tags.listAliases(tagId, params?, options?)` | GET | `/tags/{tagId}/aliases` | query: `applicationId`, `includeShared`, `includeGlobal`, `isActive`, `limit`, `offset` |
+| `client.tags.walkAliases(tagId, params?, options?)` | GET | `/tags/{tagId}/aliases` | query: as `listAliases()`, with `pageSize` → `limit` and `startOffset` → `offset` in place of those two; one request per page |
+| `client.tags.resolve(params, options?)` | GET | `/tag-resolution` | query: `slug` (required), `applicationId`, `type` (narrows canonical tags only), `scope` (`"global"` or `"merchant"`), `includeGlobal` |
+| `client.aliases.create(params, options?)` | POST | `/tag-aliases` | body: `tagId` → `tag_id`, `name`, `slug`, `applicationId`, `metadata`, `isActive` |
+| `client.aliases.get(id, params?, options?)` | GET | `/tag-aliases/{id}` | query: `applicationId`, `includeGlobal` |
+| `client.aliases.list(params?, options?)` | GET | `/tag-aliases` | query: `applicationId`, `includeShared`, `includeGlobal`, `isActive`, `query` → `q`, `slug`, `tagId`, `limit`, `offset` |
+| `client.aliases.walk(params?, options?)` | GET | `/tag-aliases` | query: as `list()`, with `pageSize` → `limit` and `startOffset` → `offset` in place of those two; one request per page |
+| `client.aliases.update(id, params, options?)` | PATCH | `/tag-aliases/{id}` | query: `applicationId`; body: `tagId`, `name`, `slug`, `metadata`, `isActive`, all optional |
+| `client.aliases.delete(id, params?, options?)` | DELETE | `/tag-aliases/{id}` | query: `applicationId` |
 
 Each camelCase key maps to its snake_case wire name (`applicationId` → `application_id`,
 `includeShared` → `include_shared`); `query` maps to `q`. Query booleans serialize to
@@ -93,6 +106,15 @@ table against the declarations the compiler emits.
 | `tags.walk` | — | `TagWalkParams`, optional | `AsyncIterableIterator<Tag>` |
 | `tags.update` | `id: string` | `TagUpdateParams` | `Promise<Tag>` |
 | `tags.delete` | `id: string` | `TagDeleteParams`, optional | `Promise<void>` |
+| `tags.listAliases` | `tagId: string` | `TagAliasesListParams`, optional | `Promise<Page<TagAlias>>` |
+| `tags.walkAliases` | `tagId: string` | `TagAliasesWalkParams`, optional | `AsyncIterableIterator<TagAlias>` |
+| `tags.resolve` | — | `TagResolveParams` | `Promise<TagResolution>` |
+| `aliases.create` | — | `TagAliasCreateParams` | `Promise<TagAlias>` |
+| `aliases.get` | `id: string` | `TagAliasGetParams`, optional | `Promise<TagAlias>` |
+| `aliases.list` | — | `TagAliasListParams`, optional | `Promise<Page<TagAlias>>` |
+| `aliases.walk` | — | `TagAliasWalkParams`, optional | `AsyncIterableIterator<TagAlias>` |
+| `aliases.update` | `id: string` | `TagAliasUpdateParams` | `Promise<TagAlias>` |
+| `aliases.delete` | `id: string` | `TagAliasDeleteParams`, optional | `Promise<void>` |
 
 ## Scoped calls
 
@@ -117,7 +139,25 @@ await client.tags.list({ ...app, type: "label" }, scoped);
 for await (const tag of client.tags.walk({ ...app, type: "label" }, scoped)) console.log(tag.slug);
 await client.tags.update(tagId, { ...app, isActive: false }, scoped);
 await client.tags.delete(tagId, app, scoped);
+await client.tags.listAliases(tagId, app, scoped);
+for await (const alias of client.tags.walkAliases(tagId, app, scoped)) console.log(alias.slug);
+await client.tags.resolve({ ...app, slug: "promo" }, scoped);
+
+await client.aliases.create({ ...app, tagId, name: "Promo", slug: "promo" }, scoped);
+await client.aliases.get(aliasId, app, scoped);
+await client.aliases.list({ ...app, tagId }, scoped);
+for await (const alias of client.aliases.walk({ ...app, tagId }, scoped)) console.log(alias.slug);
+await client.aliases.update(aliasId, { ...app, name: "Promotion" }, scoped);
+await client.aliases.delete(aliasId, app, scoped);
 ```
+
+`tags.resolve` searches the request's scope ladder, most specific first: the namespace with the
+application, then the application's global rows, then the tenant-shared ones; without `applicationId`
+only the tenant-shared rows are searched. A namespaced request reaches the global rows only when it
+opts in (`includeGlobal`, or `scope: "global"`). `type` narrows the canonical tags matched; a match
+through an alias is not filtered by it, so check `tag.type` when the type matters. A canonical tag wins over an
+alias with the same slug. A slug that matches nothing is a `ValidationError` whose `details` carry
+`slug`, not a `NotFoundError`.
 
 ## Walking every page
 
@@ -196,6 +236,41 @@ Returned by `tags.create`, `tags.get`, `tags.list`, `tags.walk`, `tags.update`.
 | `createdAt` | `Date` |
 | `updatedAt` | `Date` |
 
+### `TagAlias`
+
+Returned by `tags.listAliases`, `tags.walkAliases`, `aliases.create`, `aliases.get`, `aliases.list`, `aliases.walk`, `aliases.update`.
+
+| Field | Type |
+| ----- | ---- |
+| `id` | `string` |
+| `tenantId` | `string` |
+| `applicationId` | `string \| null` |
+| `namespaceType` | `string \| null` |
+| `namespaceId` | `string \| null` |
+| `tagId` | `string` |
+| `name` | `string` |
+| `slug` | `string` |
+| `metadata` | `Record<string, unknown>` |
+| `isActive` | `boolean` |
+| `createdAt` | `Date` |
+| `updatedAt` | `Date` |
+
+### `TagResolution`
+
+Returned by `tags.resolve`.
+
+```ts
+type TagResolution = {
+    matchedType: "tag";
+    matchedAlias: null;
+    tag: Tag;
+} | {
+    matchedType: "alias";
+    matchedAlias: TagAlias;
+    tag: Tag;
+};
+```
+
 ## Refusals
 
 A call the SDK can tell is wrong rejects with `OctonomyUsageError` before any I/O. Its `reason` is one
@@ -249,5 +324,4 @@ and SDK reason with its Fix and retry policy.
 
 ## Not yet implemented
 
-Tag aliases, tag resolution, tag assignments (incl. bulk), resource tags, audit logs, and health — see
-[roadmap.md](roadmap.md).
+Tag assignments (incl. bulk), resource tags, audit logs, and health — see [roadmap.md](roadmap.md).

@@ -1,7 +1,7 @@
 # Roadmap
 
-The foundation (transport, auth, errors, pagination) and the **Vocabularies** and **Tags** resources
-are implemented. The resources below are queued for future work. Each is a self-contained unit that
+The foundation (transport, auth, errors, pagination) and the **Vocabularies**, **Tags** and **Tag
+aliases** resources, with slug resolution, are implemented. The resources below are queued for future work. Each is a self-contained unit that
 follows the established pattern.
 
 ## How to add a resource (the recipe)
@@ -21,28 +21,10 @@ Copy `src/resources/tags.ts` (+ `test/tags.test.ts`) as the template, then:
    [`test/fixtures/README.md`](../test/fixtures/README.md); assert method/path/headers/query/body;
    cover the error envelope), regenerate [`public-api.md`](public-api.md), update
    [`api.md`](api.md)'s tables, and add a `## [Unreleased]` CHANGELOG entry.
+5. Extend `test/integration/` against the harness corpus (`make harness-up && make test-integration`),
+   and capture any response the vendored corpus lacks with `make fixtures`.
 
 Each item below is a good single GitHub issue (`feature/<n>-<slug>`).
-
-## Tag aliases
-
-Alternate identifiers that resolve to a canonical tag. Schemas: `TagAlias`, `TagAliasWrite`,
-`PatchedTagAliasPatch`.
-
-- `client.aliases.create()` → POST `/tag-aliases`
-- `client.aliases.get()` → GET `/tag-aliases/{alias_id}`
-- `client.aliases.list()` → GET `/tag-aliases`
-- `client.aliases.update()` → PATCH `/tag-aliases/{alias_id}`
-- `client.aliases.delete()` → DELETE `/tag-aliases/{alias_id}`
-- `client.tags.listAliases()` → GET `/tags/{tag_id}/aliases`
-
-## Tag resolution
-
-Resolve a slug (optionally within an application) to a tag, possibly via an alias. Schema:
-`TagResolution`.
-
-- `client.tags.resolve(slug, ...)` → GET `/tag-resolution?slug={slug}&application_id={app}` returning
-  `{ matchedType, matchedAlias, tag }`.
 
 ## Tag assignments
 

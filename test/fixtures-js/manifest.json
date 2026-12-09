@@ -8,6 +8,8 @@
     "fixtures": {
         "v2/errors/namespace-invalid.json": "sha256:ffa47a22be0e72b71195de41d1dcea7da339f67bcfef173ca90071ac4f053136",
         "v2/errors/scope-immutable.json": "sha256:62e99dbbd7cfd75403ceba841f87024ba419ef1f308568aae9a1678959238229",
-        "v2/errors/unknown-route.json": "sha256:c7cfdb33fc59ac60361920bbca205aa5856eeca30ebdbcbbfdc97371893c8c10"
+        "v2/errors/unknown-route.json": "sha256:c7cfdb33fc59ac60361920bbca205aa5856eeca30ebdbcbbfdc97371893c8c10",
+        "v2/tag-resolution/no-match.json": "sha256:b6088be80a8aa3487e57537013ecb55f64ff9e7ab2cb2aa2100f705150fd07fb",
+        "v2/tag-resolution/type-ambiguous.json": "sha256:b3270940479d3a70f70910a29c9469f40f1fe26989bf48d523836f21cdf6aa06"
     }
 }

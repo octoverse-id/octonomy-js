@@ -3,6 +3,7 @@ import { type ConfigErrorReason, OctonomyConfigError } from "./errors";
 import type { FetchLike } from "./fetch";
 import { baseUrlDefect, headerValueDefect, isPlainObject, typeOf } from "./guards";
 import { type ApiVersion, Caller } from "./operation";
+import { TagAliasService } from "./resources/aliases";
 import { TagService } from "./resources/tags";
 import { VocabularyService } from "./resources/vocabularies";
 import { Transport } from "./transport";
@@ -82,8 +83,10 @@ const CONFIG_KEYS: ReadonlySet<string> = new Set([
 export class Octonomy {
   /** Manages tenant-scoped tag groupings. */
   readonly vocabularies: VocabularyService;
-  /** Manages the core tagging units. */
+  /** Manages the core tagging units, and resolves slugs to them. */
   readonly tags: TagService;
+  /** Manages tag aliases: alternate slugs that resolve to a canonical tag. */
+  readonly aliases: TagAliasService;
   readonly #apiVersion: ApiVersion;
 
   /** @throws OctonomyConfigError when the configuration is invalid. */
@@ -103,6 +106,7 @@ export class Octonomy {
     const caller = new Caller(transport, this.#apiVersion);
     this.vocabularies = new VocabularyService(caller);
     this.tags = new TagService(caller);
+    this.aliases = new TagAliasService(caller);
   }
 
   /** The API surface every request of this client uses (`/api/v1` or `/api/v2`). */

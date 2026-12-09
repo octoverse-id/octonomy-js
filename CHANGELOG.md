@@ -104,6 +104,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   signature, scoped-call and model tables in `docs/api.md`, checked against the declarations.
 - `docs/spec-divergences.md`, recording where the server 3.2.2 differs from its generated specs,
   and the vendored v2 spec `docs/openapi-v2.yaml` beside v1's, both byte-identical to server `v3.2.2`.
+- Tag aliases and slug resolution ([#68](https://github.com/octoverse-id/octonomy-js/issues/68)):
+  - `client.aliases` (`TagAliasService`) creates, gets, lists, walks, updates and deactivates aliases.
+  - `tags.listAliases()` and `tags.walkAliases()` read one tag's aliases.
+  - `tags.resolve({ slug, ... })` returns a `TagResolution`, narrowed on `matchedType`: `"tag"`,
+    or `"alias"` with the matched alias. A slug that matches nothing rejects with a
+    `ValidationError` on `slug`, not a `NotFoundError`.
 - `make quickstart` runs `examples/quickstart.ts` against a throwaway Octonomy 3.2.2 in Docker,
   booting one first if none is up; `make dev-server` boots one and prints its `OCTONOMY_*`
   variables, and `make dev-server-down` removes it. The quickstart can now run any number of times.

@@ -48,11 +48,26 @@ export type { ApiVersion } from "./operation";
 export type { ListOptions, Page, Pagination, WalkOptions } from "./pagination";
 export type { Namespace, RequestOptions } from "./request";
 export type {
+  TagAlias,
+  TagAliasCreateParams,
+  TagAliasDeleteParams,
+  TagAliasGetParams,
+  TagAliasListParams,
+  TagAliasUpdateParams,
+  TagAliasWalkParams,
+} from "./resources/aliases";
+export { TagAliasService } from "./resources/aliases";
+export type {
+  ResolutionScope,
   Tag,
+  TagAliasesListParams,
+  TagAliasesWalkParams,
   TagCreateParams,
   TagDeleteParams,
   TagGetParams,
   TagListParams,
+  TagResolution,
+  TagResolveParams,
   TagUpdateParams,
   TagWalkParams,
 } from "./resources/tags";

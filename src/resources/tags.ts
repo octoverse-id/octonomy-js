@@ -2,6 +2,7 @@ import type { Raw } from "../decode";
 import { body, type Caller, many, none, one, operation, pages, query } from "../operation";
 import type { ListOptions, Page, WalkOptions } from "../pagination";
 import type { RequestOptions } from "../request";
+import { aliasFromApi, type TagAlias } from "./aliases";
 
 /**
  * The core tagging unit. A tag with a null `applicationId` is shared across the
@@ -105,6 +106,67 @@ export interface TagListParams extends ListOptions {
  */
 export interface TagWalkParams extends Omit<TagListParams, "limit" | "offset">, WalkOptions {}
 
+/** Filters and paging for one tag's aliases (`tags.listAliases()`). */
+export interface TagAliasesListParams extends ListOptions {
+  applicationId?: string;
+  includeShared?: boolean;
+  /** v2 only: lets a namespaced list also return global (tenant-shared) aliases. */
+  includeGlobal?: boolean;
+  isActive?: boolean;
+}
+
+/**
+ * Filters for walking every alias of one tag (`tags.walkAliases()`), with
+ * `pageSize` and `startOffset` in place of `limit` and `offset`.
+ */
+export interface TagAliasesWalkParams
+  extends Omit<TagAliasesListParams, "limit" | "offset">,
+    WalkOptions {}
+
+/**
+ * Which partition `tags.resolve()` searches. `"global"` pins the global
+ * partition: the application's global rows when `applicationId` is given, then
+ * the tenant-shared ones. From a namespaced request it is also the opt-in to
+ * them, for this call only, so `includeGlobal` is not needed with it; like
+ * `includeGlobal` it is fail-closed, so a token granted only a namespace
+ * still finds nothing there. `"merchant"` pins the request's own namespace,
+ * so it needs a namespaced request, and `includeGlobal` does not widen it.
+ */
+export type ResolutionScope = "global" | "merchant";
+
+/** Inputs for `tags.resolve()`. Only `slug` is required. */
+export interface TagResolveParams {
+  /** The slug to resolve: a tag's own slug, or an alias's. */
+  slug: string;
+  /**
+   * Resolve within an application: its own rows win over tenant-shared ones.
+   * Without it only tenant-shared rows are searched, so a tag or alias scoped
+   * to an application is never found.
+   */
+  applicationId?: string;
+  /**
+   * Narrow the canonical tags matched to one type, when the slug names tags of
+   * several. The server does not filter a match through an alias by it, so
+   * check `tag.type` when the type matters.
+   */
+  type?: string;
+  /** Pin the partition searched; omitted, the request's own scope ladder is searched. */
+  scope?: ResolutionScope;
+  /** v2 only: lets a namespaced resolution fall back to global (tenant-shared) rows. */
+  includeGlobal?: boolean;
+}
+
+/**
+ * What a slug resolved to, from `tags.resolve()`. `tag` is the canonical tag
+ * either way. `matchedType` says how it matched: `"tag"` when the slug is the
+ * tag's own (`matchedAlias` is null), `"alias"` when it is an alias's
+ * (`matchedAlias` is that alias). A canonical tag wins over an alias with the
+ * same slug.
+ */
+export type TagResolution =
+  | { matchedType: "tag"; matchedAlias: null; tag: Tag }
+  | { matchedType: "alias"; matchedAlias: TagAlias; tag: Tag };
+
 function fromApi(raw: Raw): Tag {
   return {
     id: raw.string("id"),
@@ -130,6 +192,33 @@ function fromApi(raw: Raw): Tag {
     updatedAt: raw.date("updated_at"),
   };
 }
+
+// The discriminant is strict (ENG-50): an unknown matched_type, or an alias on
+// the wrong side of it, would make the narrowed type lie, so it is refused. A new
+// match type is a breaking server change (docs/versioning.md).
+function resolutionFromApi(raw: Raw): TagResolution {
+  const matchedType = raw.oneOf("matched_type", ["tag", "alias"]);
+  const matchedAlias = raw.nullableChild("matched_alias", aliasFromApi);
+  const tag = raw.child("tag", fromApi);
+  if (matchedType === "tag") {
+    if (matchedAlias !== null) {
+      throw raw.invalid("matched_alias", 'expected null when matched_type is "tag", got an object');
+    }
+    return { matchedType, matchedAlias, tag };
+  }
+  if (matchedAlias === null) {
+    throw raw.invalid("matched_alias", 'expected an object when matched_type is "alias", got null');
+  }
+  return { matchedType, matchedAlias, tag };
+}
+
+// The filters a tag's alias list and walk share.
+const ALIASES_FIELDS = {
+  applicationId: query("application_id"),
+  includeShared: query("include_shared"),
+  includeGlobal: query("include_global"),
+  isActive: query("is_active"),
+} as const;
 
 // The filters list and walk share; each adds its own paging fields.
 const LIST_FIELDS = {
@@ -226,6 +315,45 @@ export const TAG_OPERATIONS = {
     reread: "tags.get({id})",
     read: none,
   }),
+  listAliases: operation<TagAliasesListParams, Page<TagAlias>>({
+    name: "tags.listAliases",
+    method: "GET",
+    path: "tags/{tagId}/aliases",
+    segments: ["tagId"],
+    fields: { ...ALIASES_FIELDS, limit: query("limit"), offset: query("offset") },
+    success: [200],
+    idempotent: true,
+    reread: null,
+    read: many(aliasFromApi),
+  }),
+  walkAliases: operation<TagAliasesWalkParams, Page<TagAlias>>({
+    name: "tags.walkAliases",
+    method: "GET",
+    path: "tags/{tagId}/aliases",
+    segments: ["tagId"],
+    fields: { ...ALIASES_FIELDS, pageSize: query("limit"), startOffset: query("offset") },
+    success: [200],
+    idempotent: true,
+    reread: null,
+    read: pages(aliasFromApi),
+  }),
+  resolve: operation<TagResolveParams, TagResolution>({
+    name: "tags.resolve",
+    method: "GET",
+    path: "tag-resolution",
+    fields: {
+      slug: query("slug"),
+      applicationId: query("application_id"),
+      type: query("type"),
+      scope: query("scope"),
+      includeGlobal: query("include_global"),
+    },
+    paramsRequired: true,
+    success: [200],
+    idempotent: true,
+    reread: null,
+    read: one(resolutionFromApi),
+  }),
 };
 
 /** Accesses the /tags endpoints. Reach it via `client.tags`. */
@@ -298,5 +426,52 @@ export class TagService {
   ): Promise<void> {
     // biome-ignore lint/complexity/noArguments: the surplus-argument check reads them (DX-7)
     return this.#caller.call(TAG_OPERATIONS.delete, [id, params, options], arguments);
+  }
+
+  /** List a page of one tag's aliases (GET /tags/{tagId}/aliases). */
+  listAliases(
+    tagId: string,
+    params?: TagAliasesListParams | null,
+    options?: RequestOptions | null,
+  ): Promise<Page<TagAlias>> {
+    // biome-ignore lint/complexity/noArguments: the surplus-argument check reads them (DX-7)
+    return this.#caller.call(TAG_OPERATIONS.listAliases, [tagId, params, options], arguments);
+  }
+
+  /**
+   * Walk every alias of one tag (GET /tags/{tagId}/aliases, page by page),
+   * yielding one at a time, as `walk()` does.
+   */
+  walkAliases(
+    tagId: string,
+    params?: TagAliasesWalkParams | null,
+    options?: RequestOptions | null,
+  ): AsyncIterableIterator<TagAlias> {
+    // biome-ignore lint/complexity/noArguments: the surplus-argument check reads them (DX-7)
+    return this.#caller.walk(TAG_OPERATIONS.walkAliases, [tagId, params, options], arguments);
+  }
+
+  /**
+   * Resolve a slug to its canonical tag (GET /tag-resolution), through the tag's
+   * own slug or an alias's:
+   *
+   * ```ts
+   * const found = await client.tags.resolve({ slug: "scarlet" });
+   * if (found.matchedType === "alias") {
+   *   console.log(`${found.matchedAlias.slug} is an alias of ${found.tag.slug}`);
+   * }
+   * ```
+   *
+   * A slug that matches nothing rejects with a ValidationError whose `details`
+   * carry `slug`, not a NotFoundError. It is deliberately the same answer as a
+   * match in a partition the request may not see. A slug that names canonical
+   * tags of several types rejects with a ValidationError whose `details` carry
+   * `type`: pass `type`. (The server's `ambiguous_resolution`, an
+   * AmbiguousResolutionError, guards an application-axis tie that server
+   * 3.2.2 cannot produce over HTTP.)
+   */
+  resolve(params: TagResolveParams, options?: RequestOptions | null): Promise<TagResolution> {
+    // biome-ignore lint/complexity/noArguments: the surplus-argument check reads them (DX-7)
+    return this.#caller.call(TAG_OPERATIONS.resolve, [params, options], arguments);
   }
 }

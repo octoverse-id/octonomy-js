@@ -174,6 +174,44 @@ export class Raw {
     return this.string(key);
   }
 
+  /**
+   * A required string that must be one of `values`: a discriminant the SDK's
+   * types branch on (`matched_type`), where an unknown value would make a
+   * narrowed type lie, so it is refused rather than passed through (ENG-50).
+   */
+  oneOf<const T extends string>(key: string, values: readonly T[]): T {
+    const value = this.string(key);
+    if (!(values as readonly string[]).includes(value)) {
+      throw new DecodeFailure(
+        this.at(key),
+        `expected one of ${values.map((v) => JSON.stringify(v)).join(", ")}, got ${shown(value)}`,
+      );
+    }
+    return value as T;
+  }
+
+  /** A required nested object, decoded by `decode` at its own path (`data.tag.slug`). */
+  child<T>(key: string, decode: (raw: Raw) => T): T {
+    return decode(new Raw(this.object(key), this.at(key), this.apiVersion));
+  }
+
+  /** A required key holding a nested object or null. */
+  nullableChild<T>(key: string, decode: (raw: Raw) => T): T | null {
+    const value = this.present(key, "a JSON object or null");
+    if (value === null) {
+      return null;
+    }
+    if (!isRecord(value)) {
+      throw this.wrong(key, "a JSON object or null", value);
+    }
+    return decode(new Raw(value, this.at(key), this.apiVersion));
+  }
+
+  /** A failure at `key` that a decoder found beyond the field's own type. */
+  invalid(key: string, problem: string): DecodeFailure {
+    return new DecodeFailure(this.at(key), problem);
+  }
+
   private present(key: string, expected: string): unknown {
     if (!Object.hasOwn(this.raw, key)) {
       throw new DecodeFailure(this.at(key), `missing (expected ${expected})`);

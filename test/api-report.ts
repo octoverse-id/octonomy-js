@@ -226,11 +226,18 @@ export function renderModels(
     }
   }
   const blocks = [...returnedBy].map(([model, names]) => {
-    const node = declarations
-      .find((entry) => entry.name === model)
-      ?.nodes.find((candidate) => ts.isInterfaceDeclaration(candidate));
-    if (node === undefined || !ts.isInterfaceDeclaration(node)) {
-      throw new Error(`${model} is not an exported interface`);
+    const nodes = declarations.find((entry) => entry.name === model)?.nodes ?? [];
+    const returned = `Returned by ${names.map((name) => `\`${name}\``).join(", ")}.`;
+    // A discriminated union (TagResolution) ties each field's type to the
+    // discriminant, which a field table cannot show: it is shown as declared.
+    const alias = nodes.find(ts.isTypeAliasDeclaration);
+    if (alias !== undefined) {
+      const declared = alias.getText(alias.getSourceFile()).replace(/^export /, "");
+      return [`### \`${model}\``, "", returned, "", "```ts", declared, "```"].join("\n");
+    }
+    const node = nodes.find(ts.isInterfaceDeclaration);
+    if (node === undefined) {
+      throw new Error(`${model} is not an exported interface or type`);
     }
     const file = node.getSourceFile();
     const rows = node.members.filter(ts.isPropertySignature).map((member) => {
@@ -240,7 +247,7 @@ export function renderModels(
     return [
       `### \`${model}\``,
       "",
-      `Returned by ${names.map((name) => `\`${name}\``).join(", ")}.`,
+      returned,
       "",
       "| Field | Type |",
       "| ----- | ---- |",

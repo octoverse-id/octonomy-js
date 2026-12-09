@@ -189,6 +189,10 @@ describe("path segments", () => {
     ["vocabularies.get", (o, id) => loose(o.vocabularies.get.bind(o.vocabularies))(id)],
     ["vocabularies.update", (o, id) => loose(o.vocabularies.update.bind(o.vocabularies))(id, {})],
     ["vocabularies.delete", (o, id) => loose(o.vocabularies.delete.bind(o.vocabularies))(id)],
+    ["tags.listAliases", (o, id) => loose(o.tags.listAliases.bind(o.tags))(id)],
+    ["aliases.get", (o, id) => loose(o.aliases.get.bind(o.aliases))(id)],
+    ["aliases.update", (o, id) => loose(o.aliases.update.bind(o.aliases))(id, { name: "x" })],
+    ["aliases.delete", (o, id) => loose(o.aliases.delete.bind(o.aliases))(id)],
   ];
 
   for (const [name, call] of methods) {
@@ -198,6 +202,20 @@ describe("path segments", () => {
       expect(error.operation).toBe(name);
     });
   }
+});
+
+describe("tags.walkAliases and tags.resolve", () => {
+  it("refuses a tagId with a slash on the walk's first next(), sending nothing", async () => {
+    const { octonomy, calls } = client();
+    const walk = octonomy.tags.walkAliases("a/b");
+    const error = await refused(walk.next(), "invalid_path_segment", calls);
+    expect(error.operation).toBe("tags.walkAliases");
+  });
+
+  it("refuses a resolve without its params object, which holds the slug", async () => {
+    const { octonomy, calls } = client();
+    await refused(loose(octonomy.tags.resolve.bind(octonomy.tags))(), "missing_argument", calls);
+  });
 });
 
 describe("missing and surplus arguments", () => {
