@@ -207,6 +207,24 @@ export class Raw {
     return decode(new Raw(value, this.at(key), this.apiVersion));
   }
 
+  /**
+   * A required array of objects, each decoded by `decode` at its own path
+   * (`data.assignments[1].tag_id`).
+   */
+  children<T>(key: string, decode: (raw: Raw) => T): T[] {
+    const value = this.present(key, "an array of JSON objects");
+    if (!Array.isArray(value)) {
+      throw this.wrong(key, "an array of JSON objects", value);
+    }
+    return value.map((item: unknown, index) => {
+      const path = `${this.at(key)}[${index}]`;
+      if (!isRecord(item)) {
+        throw new DecodeFailure(path, `expected a JSON object, got ${jsonType(item)}`);
+      }
+      return decode(new Raw(item, path, this.apiVersion));
+    });
+  }
+
   /** A failure at `key` that a decoder found beyond the field's own type. */
   invalid(key: string, problem: string): DecodeFailure {
     return new DecodeFailure(this.at(key), problem);

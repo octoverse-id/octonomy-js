@@ -209,7 +209,8 @@ as `startOffset` to resume. [`docs/api.md`](docs/api.md#walking-every-page) has 
 | Vocabularies (`client.vocabularies`) | ✅ create / get / list / walk / update / delete |
 | Tags (`client.tags`) | ✅ create / get / list / walk / update / delete, listAliases / walkAliases, resolve |
 | Tag aliases (`client.aliases`) | ✅ create / get / list / walk / update / delete |
-| Assignments (+bulk), resource tags, audit logs, health | 🚧 see [`docs/roadmap.md`](docs/roadmap.md) |
+| Assignments (`client.assignments`) | ✅ create / remove / bulkAssign / bulkRemove |
+| Resource tags, audit logs, health | 🚧 see [`docs/roadmap.md`](docs/roadmap.md) |
 
 ## Common commands
 

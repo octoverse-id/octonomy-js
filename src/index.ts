@@ -58,6 +58,17 @@ export type {
 } from "./resources/aliases";
 export { TagAliasService } from "./resources/aliases";
 export type {
+  Assignment,
+  AssignmentCreateParams,
+  AssignmentCreateResult,
+  AssignmentRemoveParams,
+  BulkAssignParams,
+  BulkAssignResult,
+  BulkRemoveParams,
+  BulkRemoveResult,
+} from "./resources/assignments";
+export { AssignmentService } from "./resources/assignments";
+export type {
   ResolutionScope,
   Tag,
   TagAliasesListParams,

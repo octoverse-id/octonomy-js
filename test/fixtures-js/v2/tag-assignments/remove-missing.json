@@ -1,0 +1,24 @@
+{
+    "request": {
+        "method": "DELETE",
+        "path": "/api/v2/tag-assignments",
+        "query": {},
+        "credential": "wildcard",
+        "headers": {
+            "X-Tenant-ID": "harness-tenant"
+        },
+        "body": {
+            "application_id": "harness-app",
+            "resource_type": "product",
+            "tag_id": "00000000-0000-4000-8000-000000000001",
+            "resource_id": "js-capture-unassigned"
+        }
+    },
+    "response": {
+        "status": 204,
+        "headers": {
+            "X-Request-ID": "req_00000000000000000000000000000006"
+        },
+        "body": null
+    }
+}

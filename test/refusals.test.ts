@@ -218,6 +218,30 @@ describe("tags.walkAliases and tags.resolve", () => {
   });
 });
 
+describe("assignment writes", () => {
+  const sku = { applicationId: "app", resourceType: "product", resourceId: "sku-1", tagId: "t1" };
+
+  it.each(["create", "remove", "bulkAssign", "bulkRemove"] as const)(
+    "refuses %s without its params object",
+    async (name) => {
+      const { octonomy, calls } = client();
+      const method = loose(octonomy.assignments[name].bind(octonomy.assignments));
+      await refused(method(), "missing_argument", calls);
+    },
+  );
+
+  it("refuses a namespace inside params, which would write tenant-wide", async () => {
+    const { octonomy, calls } = client();
+    const create = loose(octonomy.assignments.create.bind(octonomy.assignments));
+    await refused(create({ ...sku, ...scoped }), "request_option_in_params", calls);
+  });
+
+  it("refuses a namespace on a v1 client, whose server would ignore it", async () => {
+    const { octonomy, calls } = client("v1");
+    await refused(octonomy.assignments.remove(sku, scoped), "namespace_on_v1", calls);
+  });
+});
+
 describe("missing and surplus arguments", () => {
   it("refuses a missing id", async () => {
     const { octonomy, calls } = client();

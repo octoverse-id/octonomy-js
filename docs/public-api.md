@@ -32,8 +32,78 @@ export interface ApiErrorFields extends RequestErrorFields {
 
 export type ApiVersion = "v1" | "v2";
 
+export interface Assignment {
+    id: string;
+    tenantId: string;
+    applicationId: string;
+    namespaceType: string | null;
+    namespaceId: string | null;
+    tagId: string;
+    resourceType: string;
+    resourceId: string;
+    assignedBy: string | null;
+    assignedAt: Date;
+}
+
+export interface AssignmentCreateParams {
+    applicationId: string;
+    tagId?: string;
+    aliasId?: string;
+    aliasSlug?: string;
+    resourceType: string;
+    resourceId: string;
+    assignedBy?: string | null;
+}
+
+export interface AssignmentCreateResult {
+    assignment: Assignment;
+    created: boolean;
+}
+
+export interface AssignmentRemoveParams {
+    applicationId: string;
+    tagId: string;
+    resourceType: string;
+    resourceId: string;
+}
+
+export declare class AssignmentService {
+    #private;
+    create(params: AssignmentCreateParams, options?: RequestOptions | null): Promise<AssignmentCreateResult>;
+    remove(params: AssignmentRemoveParams, options?: RequestOptions | null): Promise<void>;
+    bulkAssign(params: BulkAssignParams, options?: RequestOptions | null): Promise<BulkAssignResult>;
+    bulkRemove(params: BulkRemoveParams, options?: RequestOptions | null): Promise<BulkRemoveResult>;
+}
+
 export declare class AuthenticationError extends ApiError {
     constructor(message: string, fields: ApiErrorFields);
+}
+
+export interface BulkAssignParams {
+    applicationId: string;
+    resourceType: string;
+    resourceId: string;
+    tagIds?: string[];
+    aliasSlugs?: string[];
+    assignedBy?: string | null;
+}
+
+export interface BulkAssignResult {
+    created: number;
+    existing: number;
+    skipped: number;
+    assignments: Assignment[];
+}
+
+export interface BulkRemoveParams {
+    applicationId: string;
+    resourceType: string;
+    resourceId: string;
+    tagIds: string[];
+}
+
+export interface BulkRemoveResult {
+    removed: number;
 }
 
 export interface ConfigErrorFields extends OctonomyErrorFields {
@@ -137,6 +207,7 @@ export declare class Octonomy {
     readonly vocabularies: VocabularyService;
     readonly tags: TagService;
     readonly aliases: TagAliasService;
+    readonly assignments: AssignmentService;
     constructor(config: OctonomyConfig);
     get apiVersion(): ApiVersion;
 }

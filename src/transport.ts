@@ -22,7 +22,7 @@ import type {
   FetchLikeResponse,
 } from "./fetch";
 import { isRecord } from "./internal";
-import type { ApiVersion, Decode, HttpMethod } from "./operation";
+import type { ApiVersion, Decode, DecodeOne, HttpMethod } from "./operation";
 import { decodePagination, type Page } from "./pagination";
 import {
   causeCodeOf,
@@ -57,7 +57,7 @@ export interface PreparedRequest {
   method: HttpMethod;
   /** The encoded path under /api/{v}/, e.g. "tags/abc". */
   path: string;
-  /** True when resending the request unchanged is safe (reads). */
+  /** True when resending the request unchanged is safe; see `Operation.idempotent`. */
   idempotent: boolean;
   /** The 2xx statuses the operation answers with. */
   success: readonly number[];
@@ -165,7 +165,7 @@ export class Transport {
    *   body has no non-empty JSON object under `data`, and `decode` when a
    *   declared field is missing or has the wrong type.
    */
-  async one<T>(args: PreparedRequest, decode: Decode<T>): Promise<T> {
+  async one<T>(args: PreparedRequest, decode: DecodeOne<T>): Promise<T> {
     const received = await this.send(args);
     expectStatus(received, args);
     const body = jsonBody(received);
@@ -173,7 +173,8 @@ export class Transport {
     if (!isResource(data)) {
       throw malformed(received, "envelope", 'expected a non-empty JSON object under "data"');
     }
-    return decoding(received, () => decode(new Raw(data, "data", this.#apiVersion)));
+    const response = { status: received.status };
+    return decoding(received, () => decode(new Raw(data, "data", this.#apiVersion), response));
   }
 
   /**
