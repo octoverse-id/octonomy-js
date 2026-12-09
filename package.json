@@ -35,7 +35,9 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "NOTICE",
+    "CHANGELOG.md"
   ],
   "sideEffects": false,
   "engines": {
@@ -49,12 +51,13 @@
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
     "format": "biome format --write .",
-    "check": "biome check . && tsc --noEmit && vitest run",
-    "prepublishOnly": "npm run build"
+    "check": "biome check . && tsc --noEmit && vitest run"
   },
   "devDependencies": {
+    "@arethetypeswrong/cli": "0.18.5",
     "@biomejs/biome": "^2.5.15",
     "@types/node": "^22.20.7",
+    "publint": "0.3.25",
     "tsup": "8.5.1",
     "tsx": "^4.23.15",
     "typescript": "5.9.3",

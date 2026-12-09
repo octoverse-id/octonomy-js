@@ -24,6 +24,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `OctonomyMalformedResponseError` reason `response_too_large`, and 64 KiB for an error body, beyond
   which the error is mapped by its status alone. A misrouted or hostile server can no longer make the
   SDK buffer an unbounded body. ([#58](https://github.com/octoverse-id/octonomy-js/issues/58))
+- Releases are staged, not published, from CI: a release tag's workflow packs and checks one tarball
+  and runs `npm stage publish` on exactly that file through npm trusted publishing (no stored
+  token), and nothing is public until the owner approves the stage with npm 2FA. Every packed
+  tarball is checked to ship only `dist/`, `package.json`, `README.md`, `LICENSE`, `NOTICE` and
+  `CHANGELOG.md`, and to declare no `preinstall`, `install`, `postinstall` or `prepare` script and no
+  dependencies, so an install hook can never run on a consumer's machine. `docs/release.md` is the
+  runbook. ([#64](https://github.com/octoverse-id/octonomy-js/issues/64))
 
 ### Fixed
 - `create()`, `get()` and `update()` on `client.tags` and `client.vocabularies` returned a zero-valued
@@ -98,6 +105,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and the vendored v2 spec `docs/openapi-v2.yaml` beside v1's, both byte-identical to server `v3.2.2`.
 
 ### Changed
+- The package also ships `NOTICE` and `CHANGELOG.md`, and declares no `prepublishOnly` script.
+  ([#64](https://github.com/octoverse-id/octonomy-js/issues/64))
 - `VERSION` is typed `string` instead of its literal value, so a release changes no declaration.
 - **Breaking:** responses are decoded strictly. A 2xx whose model lacks a declared field or carries
   it with the wrong JSON type rejects with `OctonomyMalformedResponseError` reason `decode`, naming the

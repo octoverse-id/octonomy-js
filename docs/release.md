@@ -1,52 +1,294 @@
 # Release Runbook
 
-The SDK is published to npm as `@octoverse-id/octonomy` and tagged in git as `vX.Y.Z`.
+The SDK is published to npm as `@octoverse-id/octonomy` and tagged in git as `vX.Y.Z`,
+`vX.Y.Z-alpha.N` or `vX.Y.Z-rc.N`. [versioning.md](versioning.md) decides the version; this runbook
+cuts it.
 
-## Versioning
+A release tag never publishes anything by itself. `.github/workflows/publish.yml` checks the tagged
+commit, packs and checks one tarball, and **stages** it on npm. The version becomes public only when
+the owner approves the stage with npm two-factor authentication, after smoke has passed on that
+same tarball. A compromised GitHub account can push a tag and approve the `npm` environment, but it
+cannot pass the npm 2FA step.
 
-See [versioning.md](versioning.md). `package.json` `version` is canonical; `src/version.ts` mirrors it;
-`make version-check` keeps both in sync with the latest `CHANGELOG.md` heading.
+## How a release flows
 
-## Pre-release gate
+1. **Release PR.** The `release/<version>` PR bumps the version stamps, writes the CHANGELOG
+   section and sets the README install line for the stage (see [Stages](#stages)). CI's
+   `release-pr` job runs the same version and promotion checks the tag will face.
+2. **Merge.** CI runs on the merge commit's push to `main`.
+3. **Tag.** The owner tags the release PR's merge commit and pushes the tag.
+4. **Stage.** `publish.yml` runs `gate`, `build` and `stage`. The `stage` job waits for the owner
+   to approve the `npm` environment in GitHub, then runs `npm stage publish`. Its job summary gives
+   the stage id, the tarball's sha256 and sha512 integrity, and the run id.
+5. **Smoke.** Smoke runs against the run's uploaded tarball (see [Smoke](#smoke)).
+6. **Approve.** The owner works through [Approving a staged version](#approving-a-staged-version),
+   then approves with npm 2FA.
+7. **Verify.** The owner runs `publish.yml` from `main` with that run id. It checks that npm serves
+   the checked tarball byte for byte and that the dist-tags are right, then creates the GitHub
+   release.
+8. **Record.** Add a row to the [release record](#release-record), and update the placeholder's
+   deprecation message if the stage table says to.
 
-```bash
-make release-check
-```
+## Stages
 
-This runs `lint` (Biome), `typecheck` (tsc), `test` (Vitest), `build` (tsup), and `version-check`.
-All must pass.
+| Stage | Version | npm dist-tag | README install line | `0.0.0` placeholder deprecation message | CHANGELOG |
+| ----- | ------- | ------------ | ------------------- | --------------------------------------- | --------- |
+| Placeholder | `0.0.0` (owner action 2) | `latest` | (the placeholder's own README) | `Placeholder with no code; see https://github.com/octoverse-id/octonomy-js.` | none |
+| Alpha | `1.0.0-alpha.N` | `next` | `npm install @octoverse-id/octonomy@next` | Once `1.0.0-alpha.1` is on `next`: `Placeholder. Install @octoverse-id/octonomy@next until 1.0.0 is released.` | `[1.0.0-alpha.1]` renames `[Unreleased]` and folds in the unpublished `0.1.0` section |
+| Release candidate | `1.0.0-rc.N` | `next` | `npm install @octoverse-id/octonomy@next` | unchanged | `[1.0.0-rc.N]` says what changed since the previous prerelease |
+| Stable | `X.Y.Z` | `latest` | `npm install @octoverse-id/octonomy` | unchanged | `[X.Y.Z]` says what changed since the last rc; the prerelease sections stay |
+
+`make version-check` fails when the README install line does not match the version's stage. npm
+shows the README of the version on `latest`, so until `1.0.0` the placeholder's deprecation message
+is what points people to `@next`.
+
+`latest` only ever names a stable version. The one exception is a recorded recovery (see
+[Recovery](#recovery)). The verify run enforces this.
 
 ## Cutting a release
 
-1. **Branch:** `git switch -c release/<version>` (e.g. `release/0.2.0`).
-2. **Bump the version:** update `version` in `package.json` **and** `VERSION` in `src/version.ts` to
-   the new `X.Y.Z`.
-3. **Update the CHANGELOG:** move `[Unreleased]` items under a new `## [X.Y.Z] - <date>` heading and
-   refresh the compare links at the bottom.
-4. **Run the gate:** `make release-check`.
-5. **Open the release PR**, get it reviewed, and merge to `main`.
-6. **Tag the merge commit and publish:**
-   ```bash
-   git tag -a v<version> -m "v<version>"
-   git push origin v<version>
-   npm publish --access public   # scoped package must be published as public
-   gh release create v<version> --title "v<version>" --notes-from-tag
-   ```
-7. **Verify** the published package:
-   ```bash
-   npm view @octoverse-id/octonomy version
-   ```
-8. Close the milestone/issue and delete the release branch.
+### 1. The release PR
 
-## Publishing notes
+```bash
+git switch main && git pull --ff-only
+git switch -c release/<version>
+npm version <version> --no-git-tag-version --ignore-scripts   # package.json and both lockfile copies
+```
 
-- `prepublishOnly` runs `npm run build`, so `dist/` is always rebuilt before publish.
-- Only `dist/` ships (the `files` field); source, tests, and docs stay in the repo.
-- The first publish requires npm auth with access to the `@octoverse-id` scope; consider an npm
-  automation token in CI for subsequent releases.
+Then, in the same PR:
+
+- set `VERSION` in `src/version.ts` to the same version. Keep it declared `VERSION: string`, so the
+  public-API report does not change;
+- move the `[Unreleased]` entries under `## [<version>] - YYYY-MM-DD` and refresh the compare links
+  at the bottom of `CHANGELOG.md`;
+- set the README install line for the stage;
+- run the gate:
+
+  ```bash
+  make release-check            # lint, typecheck, test, package-check, release-tooling-check, version-check
+  make version-check TAG=v<version>
+  ```
+
+A stable release that follows a release candidate changes **only** release metadata since the last
+rc: the version fields of `package.json` and `package-lock.json`, `src/version.ts`, `CHANGELOG.md`
+and the README install line. Smoke and the approval ran against the rc, so any other change would
+reach `latest` untested. Ship a fix as another `-rc.N` first. To check it locally, fetch the tags
+and run `make promotion-check TAG=v<version>`. CI's `release-pr` job and the publish gate run the
+same check.
+
+Version bumps happen only in a `release/<version>` PR (AGENTS.md).
+
+### 2. Merge, then tag the merge commit
+
+Merge the release PR and wait for CI's push run on `main`. Then tag **the release PR's merge
+commit**, not anything merged after it:
+
+```bash
+git switch main && git pull --ff-only
+git tag -a v<version> -m "v<version>" <merge commit>
+git push origin v<version>
+```
+
+The tag rulesets (owner action 4) make release tags admin-only, immovable and undeletable. A tag on
+the wrong commit therefore burns the version: cut the next one.
+
+### 3. The publish run
+
+`publish.yml` runs four jobs on the tag:
+
+| Job | Permissions | What it does |
+| --- | ----------- | ------------ |
+| `gate` | `contents: read`, `actions: read` | Checks that the commit is on `main` and that its CI push run succeeded (it waits up to 30 minutes for a run in progress, and fails at once on a failed run). Then runs `version-check.sh <tag>`, `check-release-merge.sh` and `check-promotion.sh`, and checks the CHANGELOG section exists. |
+| `build` | `contents: read`, no `id-token` | `npm ci --ignore-scripts`, then `make package-check`, which packs **one** tarball and checks it: its files, no install hook, no dependencies, ESM and CJS load, publint, attw. Uploads that tarball as the `package` artifact (kept 90 days) with its sha256 and sha512. Uses no Actions cache. |
+| `stage` | `npm` environment, `id-token: write` | Downloads the artifact and verifies its sha256. Then `npm stage publish <tarball> --provenance --access public --ignore-scripts`, tagged `next` for alpha and rc and `latest` for stable, through npm trusted publishing (OIDC, no stored token). Checks the staged integrity against the tarball's sha512. |
+| `rehearse` | (rehearsal only) | See [Rehearsing a release](#rehearsing-a-release). |
+
+The `stage` job waits for the owner to approve the `npm` environment in GitHub. That approval only
+lets the job stage the version. Nothing is public until the npm approval below.
+
+## Smoke
+
+Smoke installs the candidate into an empty project outside the checkout, using
+`--ignore-scripts`. It runs the README quickstart against the pinned Octonomy harness and writes the
+candidate's tag, commit, sha512 and stage id to its job summary.
+
+- **`smoke.yml`** (PR 12) takes the publish run id. It downloads that run's `package` artifact
+  (`actions: read`, no npm credential), verifies its sha256 against the build job's, and runs the
+  quickstart twice.
+- **Until `smoke.yml` exists**, smoke the artifact by hand:
+
+  ```bash
+  gh run download <publish run id> -n package -D /tmp/candidate
+  sha256sum /tmp/candidate/*.tgz        # must equal the run summary's sha256
+  mkdir /tmp/smoke && cd /tmp/smoke && npm init -y >/dev/null
+  npm install --ignore-scripts /tmp/candidate/*.tgz
+  # then run the README quickstart against the harness (docs/development.md)
+  ```
+
+**Reruns.**
+- **While a stage is pending:** rerun smoke on the same run id as often as needed. The artifact is
+  kept 90 days, and the stage waits.
+- **After a rejection:** see [Recovery](#recovery). The same version can be staged again only from
+  the same tag, by rerunning that run's `stage` job, which reuses its artifact. Smoke that run id
+  again before approving.
+- **After approval:** smoke the public version (`smoke.yml` with the version). A failure there is a
+  [Recovery](#recovery) case.
+
+## Approving a staged version
+
+Log in with `npm login` (2FA) and work through every step. If any step fails, reject the stage with
+`npm stage reject <stage id>`.
+
+1. **Smoke is green** on this publish run's artifact, and its summary's sha512 equals the publish
+   run's integrity.
+2. **Identity.** `npm stage list @octoverse-id/octonomy` shows one pending stage for this version.
+   `npm stage view <stage id> --json` names `@octoverse-id/octonomy`, this version and the dist-tag
+   from the [stage table](#stages). The dist-tag of a stage cannot be changed; a wrong one means
+   rejecting it.
+3. **Digest.** The stage's integrity equals the publish run's `integrity (sha512)`. Read it from
+   `npm stage view <stage id> --json`, or hash the tarball `npm stage download <stage id>` fetches:
+
+   ```bash
+   echo "sha512-$(openssl dgst -sha512 -binary <downloaded>.tgz | base64 -w0)"
+   ```
+
+4. **Provenance** (from `1.0.0-alpha.1` on). The stage carries a provenance attestation whose
+   subject is this package and version, built by `octoverse-id/octonomy-js`,
+   `.github/workflows/publish.yml`, at the tag's ref and commit. If npm staging attaches no
+   provenance (taste d17), approve after steps 1–3 and write "none" in the release record's
+   provenance column.
+5. **Approve:** `npm stage approve <stage id>` (npm prompts for 2FA).
+6. **Verify:**
+
+   ```bash
+   gh workflow run publish.yml --ref main -f run_id=<publish run id>
+   ```
+
+   The verify run checks:
+   - the run was a successful tag-triggered publish run, and its tag still names the staged commit;
+   - npm serves the version with `dist.integrity` equal to the checked tarball's sha512;
+   - the dist-tags: a prerelease is on `next`, and `latest` names a stable version (this one, for a
+     stable release) or the recorded recovery rc.
+
+   It records whether npm shows a provenance attestation, then creates the GitHub release from the
+   CHANGELOG section (`--prerelease` for alpha and rc). It is safe to rerun.
+7. **Record** the release below. After `1.0.0-alpha.1`, re-deprecate the placeholder:
+
+   ```bash
+   npm deprecate @octoverse-id/octonomy@0.0.0 "Placeholder. Install @octoverse-id/octonomy@next until 1.0.0 is released."
+   ```
+
+## Recovery
+
+The owner takes every step, with npm 2FA. `latest` never moves to a version that has the same
+defect.
+
+| Situation | Action |
+| --------- | ------ |
+| Smoke or a check fails while the version is staged | `npm stage reject <stage id>`. If the tarball is fine and the failure was elsewhere (the harness, say), rerun the `stage` job of the same publish run. Otherwise the tag is burned: fix it on `main` and cut the next prerelease. |
+| A bad alpha or rc is public on `next` | `npm deprecate @octoverse-id/octonomy@<version> "<defect>; use <previous working prerelease>"`. If a previous working prerelease exists, `npm dist-tag add @octoverse-id/octonomy@<it> next`. Ship the fix as the next `-alpha.N` or `-rc.N`. |
+| A bad `1.0.0` whose defect is packaging-only (the last rc works) | Deprecate `1.0.0`, naming the defect. Run `npm dist-tag add @octoverse-id/octonomy@<last rc> latest`. Then, in a PR to `main`, set `LATEST_RECOVERY` in `publish.yml` to that rc; this records the one allowed exception to "`latest` is stable". The fix ships as `1.0.1` (through its own rc), and that release's PR sets `LATEST_RECOVERY` back to empty. |
+| A bad `1.0.0` whose defect the rc shares | Deprecate `1.0.0`, naming the defect and any workaround. `latest` stays on `1.0.0`. The fix ships forward as `1.0.1`. |
+| npm already has the version from another tarball, or the tag names the wrong commit | The version is burned: never reuse it; cut the next version. |
+
+## Re-runs
+
+- **`gate` or `build` failed:** fix the cause. If the tree was fine (CI was still running, say),
+  rerun the workflow. If the tree was wrong, the tag is burned.
+- **`stage` rerun after the version is public:** if npm serves this exact tarball (same
+  `dist.integrity`), the job stages nothing and succeeds. If npm serves anything else, it fails:
+  the version is burned. npm records no `gitHead` for a tarball publish, so the integrity is what
+  identifies the tarball.
+- **`stage` rerun while the version is staged:** `npm stage publish` refuses a version that is
+  already staged, so nothing changes. Continue with the existing stage.
+- **Verify rerun:** safe. The `github-release` job finds an existing release and stops.
+
+## Rehearsing a release
+
+```bash
+gh workflow run publish.yml --ref main
+```
+
+With no `run_id`, the run gates and builds `main`'s head. The `rehearse` job then downloads the
+artifact, verifies its sha256 against the build job's, and runs
+`npm stage publish <tarball> --dry-run` with no environment and no `id-token`. That proves the
+artifact hand-off and the digest checks (ENG-36); the first real stage proves the stage-integrity
+comparison.
+
+Between releases, `main` carries the last released version, which npm will not accept twice. The
+dry run then skips npm's registry checks (`--force`); a dry run never uploads anything.
+
+Rehearse after PR 8 merges (the integration job then joins the CI the gate waits on), and before
+each release PR.
+
+## One-time owner actions
+
+These cannot be automated. Record each one's date and result here when it is done.
+
+1. **Incident close-out (2026-11-11 compromise).** This gates PR 1b-3's merge and any registry
+   write, including the placeholder.
+   - Audit the `@octoverse-id` npm org's members and their tokens.
+   - Confirm the compromised account's GitHub and npm access was revoked and its secrets rotated.
+   - Audit the GitHub org and this repository for persistence: webhooks, deploy keys, installed
+     GitHub Apps and OAuth apps, Actions secrets and variables, self-hosted runners, environments
+     and rulesets.
+   - Delete the repository's existing Actions caches; the malicious run created one scoped to
+     `main`.
+   - Confirm that octonomy-go's and octonomy-php's `main` require a PR with no admin bypass, or
+     review each vendored file's source commit.
+   - Record the measured check that the incident commits net to zero against pre-incident
+     `2cdefce`, and that `main`'s build entry points (`package.json`, the lockfile, `Makefile`,
+     `.github/`, `scripts/`) match it.
+   - *Status: not yet recorded.*
+2. **Placeholder `0.0.0`.**
+   - `npm login` as the owner (2FA).
+   - Publish `@octoverse-id/octonomy@0.0.0`, holding only:
+     - a `package.json` with no scripts and `types` set;
+     - a README;
+     - an `index.d.ts` declaring a `@deprecated`
+       `export declare class Octonomy { constructor(placeholder: "Placeholder with no code: see https://github.com/octoverse-id/octonomy-js for the install command"); }`,
+       so a TypeScript user's compile error quotes it. Type-check a consumer file against the
+       packed placeholder before publishing;
+     - an `index.js` that throws the README's sentence.
+   - Then deprecate it with the placeholder message from the [stage table](#stages).
+   - *Status: not yet recorded.*
+3. **npm trusted publishing**, before `v1.0.0-alpha.1` is pushed.
+   - In npmjs.com, open the package's Settings → Trusted publishing. Choose GitHub Actions,
+     repository `octoverse-id/octonomy-js`, workflow `publish.yml`, environment `npm`, and allow
+     **staged publishing only**. Leave direct `npm publish` and the dist-tag permission off.
+   - Then set the package's publishing access to "Require two-factor authentication and disallow
+     tokens".
+   - *Status: not yet recorded.*
+4. **GitHub environment and tag rulesets**, before `v1.0.0-alpha.1` is pushed.
+   - Create environment `npm`, with deployment tags limited to `v*` and the owner as required
+     reviewer.
+   - Add the tag rulesets "release tags: never move", "release tags: deletion is admin-only" and
+     "release tags: creating `v*` is admin-only".
+   - *Status: not yet recorded.*
+
+## Residual risk
+
+This project has one maintainer:
+- CODEOWNERS is `* @yokz`;
+- no second person reviews PRs to `main`;
+- the owner is the only required reviewer of the `npm` environment, with self-review allowed.
+
+So a hijacked GitHub owner account could merge, tag and approve the environment. Staged publishing
+stops it at the last step, because approving a stage needs the owner's npm 2FA, which a GitHub-only
+compromise does not have.
+
+When a second maintainer exists:
+- `main` requires an approval from someone other than the PR's author;
+- the `npm` environment requires a second reviewer, with self-review disallowed.
+
+## Release record
+
+| Version | Date | Publish run | Stage id | Provenance | Notes |
+| ------- | ---- | ----------- | -------- | ---------- | ----- |
+| | | | | | |
 
 ## Server contract changes
 
-If a release targets a new Octonomy server contract, refresh the vendored `docs/openapi.yaml`,
-reconcile the model types/mappers, and update the "targeted server contract" note in
-[versioning.md](versioning.md) in the same release PR.
+If a release targets a new Octonomy server release, re-vendor the specs and fixtures in a PR before
+the release PR (AGENTS.md, "Local Development"). Then update [versioning.md](versioning.md)'s
+"Server support" table and review [spec-divergences.md](spec-divergences.md).

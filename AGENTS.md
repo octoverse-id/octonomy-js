@@ -118,7 +118,10 @@ stays a faithful, ergonomic client.
 
 ## Local Development
 
-- Run `make check` before pushing and `make release-check` before a release.
+- Run `make check` before pushing and `make release-check` before a release. A change to what the
+  package ships, to `publish.yml` or to a release script also runs `make package-check`,
+  `make release-tooling-check` and `make actionlint`; each release script's documented exit codes
+  are tested in `scripts/release-tooling-test.sh`.
 - Keep the README quickstart, `examples/quickstart.ts`, and `package.json`/`Makefile` scripts current
   with the public API.
 - To target a new server release, vendor both specs from its tag and the fixtures octonomy-php
@@ -145,8 +148,10 @@ stays a faithful, ergonomic client.
   implementation maps back to the approved plan.
 - Releases follow Semantic Versioning: cut them with the runbook in `docs/release.md` and the policy
   in `docs/versioning.md`. The SDK version lives in `package.json` (and mirrored in `src/version.ts`)
-  and is published as a git tag `vX.Y.Z` + `npm publish`. Version bumps and tags happen only in a
-  dedicated `release/<version>` PR, never in feature or fix PRs.
+  and is released by a git tag `vX.Y.Z`, `vX.Y.Z-alpha.N` or `vX.Y.Z-rc.N` on the release PR's merge
+  commit; `publish.yml` stages the checked tarball on npm, and the owner approves it with npm 2FA.
+  Never run `npm publish` by hand. Version bumps and tags happen only in a dedicated
+  `release/<version>` PR, never in feature or fix PRs.
 - The `code-review/` directory is reserved for local code review pipeline artifacts.
 - Review agents must write findings to `code-review/findings.md`.
 - Patch agents must read `code-review/findings.md`, apply valid fixes, and write the patch summary to

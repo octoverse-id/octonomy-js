@@ -223,7 +223,7 @@ make help           # list all targets
 - [API mapping](docs/api.md) — SDK methods ↔ Octonomy endpoints, auth, scopes.
 - [Development](docs/development.md) — setup, quality gates, testing.
 - [Versioning](docs/versioning.md) — SemVer policy and which server contract this SDK targets.
-- [Release](docs/release.md) — the release + npm publish runbook.
+- [Release](docs/release.md) — the release runbook: staged npm publishing, approval and recovery.
 - [Roadmap](docs/roadmap.md) — the backlog of remaining resources.
 - [CHANGELOG](CHANGELOG.md)
 

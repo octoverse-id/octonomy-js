@@ -7,12 +7,27 @@ source of truth for how a change maps to a version bump.
 
 | Surface | Where | Meaning |
 | ------- | ----- | ------- |
-| **SDK version** | `package.json` `version` (canonical for npm) + git tag `vX.Y.Z` | SemVer for the SDK and CHANGELOG. |
-| **Runtime constant** | `src/version.ts` `VERSION` | Mirrors `package.json`; used in the default User-Agent. |
+| **SDK version** | `package.json` `version` (canonical for npm) + git tag `vX.Y.Z`, `vX.Y.Z-alpha.N` or `vX.Y.Z-rc.N` | SemVer for the SDK and CHANGELOG. |
+| **Runtime constant** | `src/version.ts` `VERSION` | Mirrors `package.json`; used in the default User-Agent. Declared `VERSION: string`, so a version bump leaves the public-API report unchanged. |
 | **Targeted server contract** | this document + the vendored `docs/openapi-v2.yaml` and `docs/openapi.yaml` | Which Octonomy REST contract the SDK is written against (currently **v2**, with v1 for older servers; specs from server `3.2.2`). |
 
-The SDK versions **independently** of the Octonomy server. `make version-check` asserts
-`src/version.ts`, `package.json`, and the latest `CHANGELOG.md` heading all agree.
+The SDK versions **independently** of the Octonomy server. `make version-check` (`TAG=<tag>` to name
+one) asserts that `package.json`, both copies in `package-lock.json` and `src/version.ts` agree, that
+`CHANGELOG.md` has a dated heading for the version, and that the README install line matches the
+version's stage.
+
+## Prereleases and dist-tags
+
+A release is `X.Y.Z`, `X.Y.Z-alpha.N` or `X.Y.Z-rc.N`; no other prerelease label is releasable.
+Prereleases go to the npm dist-tag `next` and stable versions to `latest`, which only ever names a
+stable version (barring a recorded recovery, [release.md](release.md#recovery)). The README install
+line follows the stage: `npm install @octoverse-id/octonomy@next` for a prerelease and
+`npm install @octoverse-id/octonomy` for a stable version.
+
+The road to `1.0.0` is `1.0.0-alpha.1` (a public preview on `next`), then `1.0.0-rc.1` (freezes the
+public-API report; after it, a change to the report ships only in another rc), then `1.0.0`, which
+carries no code change since the last rc. [release.md](release.md#stages) gives each stage's
+dist-tag, install line and CHANGELOG section.
 
 ## Pre-1.0 (current: 0.x)
 
