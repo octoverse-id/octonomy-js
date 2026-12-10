@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-alpha.1] - 2026-12-10
+
+The first published release: a public preview on npm's `next` dist-tag
+(`npm install @octoverse-id/octonomy@next`). It covers every REST operation of Octonomy server 3.2.2
+on both API versions (`/api/v2` by default, `/api/v1` for servers older than 2.0.0), the health probes
+and webhook signature verification, with no runtime dependencies, as ESM and CommonJS with type
+declarations. It includes the client first prepared as 0.1.0 (2026-06-09), which was never published
+to npm or tagged; the entries that describe a change (under **Security**, **Fixed** and **Changed**)
+are relative to that 0.1.0, and
+[docs/migration.md](https://github.com/octoverse-id/octonomy-js/blob/v1.0.0-alpha.1/docs/migration.md)
+covers moving from it.
+
 ### Security
 - CI, `make install` and the documented setup install with `npm ci --ignore-scripts`, so no
   dependency lifecycle script runs in CI or on a maintainer's machine. CI actions are pinned by commit
@@ -43,6 +55,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ([#58](https://github.com/octoverse-id/octonomy-js/issues/58))
 
 ### Added
+- The client first prepared as 0.1.0:
+  - `Octonomy` with config validation and per-call `RequestOptions`. It sends `Authorization`,
+    `X-Tenant-ID`, `Accept`, `User-Agent` and an optional `X-Actor-ID`.
+  - Typed errors decoded from the `{error: {code, message, details, request_id}}` envelope:
+    `ApiError` (with `statusCode`, `code`, `details` and `requestId`) and its `NotFoundError`,
+    `ConflictError`, `ValidationError`, `AuthenticationError` and `ForbiddenError` subclasses,
+    `OctonomyError`, `OctonomyConfigError`, `OctonomyTransportError`, the `isApiError` guard and
+    `ErrorCode`.
+  - `Page<T>` and `Pagination`, from the `{data, pagination}` envelope.
+  - `client.tags` (`TagService`) and `client.vocabularies` (`VocabularyService`): create, get, list,
+    update, delete.
+  - camelCase public types mapped to and from the snake_case wire format, with timestamps parsed to
+    `Date`, and `examples/quickstart.ts`.
 - `FetchLike` and its request and response types: the structural `fetch` shape `OctonomyConfig.fetch`
   accepts. The global `fetch` and undici's `fetch` both fit it.
 - `OctonomyMalformedResponseError` (with `statusCode` and `requestId`), thrown when a 2xx response is
@@ -78,7 +103,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ErrorCode` covers all 14 server codes. New classes: `FeatureDisabledError`
   (`namespaced_writes_disabled`, `namespace_api_disabled`), `UnsupportedApiVersionError`
   (`namespace_not_supported`), `AmbiguousResolutionError` (`ambiguous_resolution`), and
-  `OctonomyWalkInterruptedError` for the coming `walk()` methods.
+  `OctonomyWalkInterruptedError` for the `walk()` methods.
 - `ApiError.serverMessage`, and `ApiError.requestId` falling back to the `X-Request-ID` response
   header. `OctonomyMalformedResponseError.reason`: `not_json` for a 2xx that is not JSON, `envelope`
   for one missing its envelope, `response_too_large`, `unexpected_status` for a 2xx the operation
@@ -259,8 +284,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   runtime dependencies. `OctonomyConfig.adapter` is removed; inject a `fetch` through the new
   `OctonomyConfig.fetch` instead.
 - **Breaking:** `HTTP_PROXY` and `HTTPS_PROXY` are no longer applied automatically (axios read
-  them; Node's global `fetch` does not). Inject undici's `fetch` with a `ProxyAgent`, as the README's
-  "Proxies" section shows.
+  them; Node's global `fetch` does not). Inject undici's `fetch` with a `ProxyAgent`, as the guide's
+  [proxy section](https://github.com/octoverse-id/octonomy-js/blob/v1.0.0-alpha.1/docs/guide.md#sending-requests-through-a-proxy)
+  shows.
 - **Breaking:** every request has a 30-second default timeout, covering the whole exchange including
   the response body (before, there was none). `timeout: 0` disables it, and a `timeout` that is not
   an integer from 0 to 2147483647 throws `OctonomyConfigError`.
@@ -272,26 +298,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `timeout` or `aborted`) and `causeCode` (a recognized platform code such as `ECONNREFUSED`)
   instead. A call whose `signal` is already aborted rejects without sending.
 
-## [0.1.0] - 2026-06-09
-
-Initial release of the Octonomy TypeScript SDK. Targets the stable Octonomy REST **v1** API
-(server release `1.0.0`, served under `/api/v1`). axios is the only runtime dependency; published as
-dual ESM + CJS with type declarations.
-
-### Added
-- Client foundation: `Octonomy` with config validation, an axios-backed transport that sets
-  `Authorization`, `X-Tenant-ID`, optional `X-Actor-ID`, `Accept`, and `User-Agent`, an injectable
-  axios `adapter`, and per-call `RequestOptions` (`actorId`, `signal`).
-- Typed error classes: `ApiError` (with `statusCode`, `code`, `details`, `requestId`) and
-  `NotFoundError`, `ConflictError`, `ValidationError`, `AuthenticationError`, `ForbiddenError`, plus
-  `OctonomyError`, `OctonomyConfigError`, `OctonomyTransportError`, the `isApiError` guard, and
-  `ErrorCode` constants — decoded from the `{error:{code,message,details,request_id}}` envelope.
-- Pagination: generic `Page<T>` and `Pagination` parsed from the `{data, pagination}` envelope.
-- `VocabularyService` (`client.vocabularies`): create, get, list, update, delete.
-- `TagService` (`client.tags`): create, get, list (full filter set), update, delete.
-- camelCase public types with per-resource mappers to/from the snake_case wire format; timestamps
-  parsed to `Date`.
-- Runnable `examples/quickstart.ts` and a vendored `docs/openapi.yaml` contract reference.
-
-[Unreleased]: https://github.com/octoverse-id/octonomy-js/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/octoverse-id/octonomy-js/releases/tag/v0.1.0
+[Unreleased]: https://github.com/octoverse-id/octonomy-js/compare/v1.0.0-alpha.1...HEAD
+[1.0.0-alpha.1]: https://github.com/octoverse-id/octonomy-js/releases/tag/v1.0.0-alpha.1

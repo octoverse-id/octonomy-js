@@ -2,7 +2,8 @@
 
 [![CI](https://github.com/octoverse-id/octonomy-js/actions/workflows/ci.yml/badge.svg)](https://github.com/octoverse-id/octonomy-js/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/@octoverse-id/octonomy.svg)](https://www.npmjs.com/package/@octoverse-id/octonomy)
-[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](https://github.com/octoverse-id/octonomy-js/blob/main/LICENSE)
+[![npm next](https://img.shields.io/npm/v/@octoverse-id/octonomy/next.svg?label=npm%40next)](https://www.npmjs.com/package/@octoverse-id/octonomy?activeTab=versions)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](https://github.com/octoverse-id/octonomy-js/blob/v1.0.0-alpha.1/LICENSE)
 
 > **Server-side only, on Node.js 22 or later.** The client holds a service token, so it runs on your
 > servers, never in a browser.
@@ -16,7 +17,7 @@ probes and webhook signature verification. It has no runtime dependencies (it us
 ## Install
 
 ```bash
-npm install @octoverse-id/octonomy
+npm install @octoverse-id/octonomy@next
 ```
 
 ## Before you start
@@ -61,7 +62,7 @@ On the dev server's seeded tenant it prints:
 ```
 
 On a tenant with no color tags, it prints `0 color tags`.
-[`examples/quickstart.ts`](https://github.com/octoverse-id/octonomy-js/blob/main/examples/quickstart.ts)
+[`examples/quickstart.ts`](https://github.com/octoverse-id/octonomy-js/blob/v1.0.0-alpha.1/examples/quickstart.ts)
 is the same program in TypeScript.
 
 ## Try it against a local Octonomy
@@ -78,7 +79,7 @@ make quickstart
 
 The first run pulls the server image and boots it; later runs take a couple of seconds. The server
 listens on `127.0.0.1` only, `make examples` runs every example against it, and `make dev-server-down`
-removes it. See [`docs/development.md`](https://github.com/octoverse-id/octonomy-js/blob/main/docs/development.md#a-real-octonomy-in-docker).
+removes it. See [`docs/development.md`](https://github.com/octoverse-id/octonomy-js/blob/v1.0.0-alpha.1/docs/development.md#a-real-octonomy-in-docker).
 
 ## If the first call fails
 
@@ -91,10 +92,10 @@ removes it. See [`docs/development.md`](https://github.com/octoverse-id/octonomy
 | `OctonomyMalformedResponseError`, `not_json` or `envelope` | Something other than the Octonomy API answered at `baseUrl`. | Check `baseUrl`. |
 | `OctonomyMalformedResponseError`, `decode`, naming a field | The server sent a model this release cannot decode (it is verified against server 3.2.2). | Upgrade the SDK, or report the field the message names. |
 | `OctonomyTransportError`, `network` (`causeCode` `ECONNREFUSED`) | Nothing listens at `baseUrl`. | Check its host and port, and that the server is up. |
-| `OctonomyConfigError`, `browser_runtime` | The code runs where a browser `document` exists. | Run it on a server; in a jsdom test, see [running in tests](https://github.com/octoverse-id/octonomy-js/blob/main/docs/guide.md#running-in-tests). |
+| `OctonomyConfigError`, `browser_runtime` | The code runs where a browser `document` exists. | Run it on a server; in a jsdom test, see [running in tests](https://github.com/octoverse-id/octonomy-js/blob/v1.0.0-alpha.1/docs/guide.md#running-in-tests). |
 
 Every error's message ends with its `Fix:` sentence, and its `docsUrl` links its entry in
-[`docs/errors.md`](https://github.com/octoverse-id/octonomy-js/blob/main/docs/errors.md).
+[`docs/errors.md`](https://github.com/octoverse-id/octonomy-js/blob/v1.0.0-alpha.1/docs/errors.md).
 
 ## Runtime support
 
@@ -114,17 +115,17 @@ network you trust.
 
 | To | See |
 | -- | --- |
-| configure the client | [Setting up a client](https://github.com/octoverse-id/octonomy-js/blob/main/docs/guide.md#setting-up-a-client) |
-| read or write in one application or namespace | [Scoping](https://github.com/octoverse-id/octonomy-js/blob/main/docs/guide.md#scoping-applications-and-namespaces) |
-| find every method and its endpoint | [`docs/api.md`](https://github.com/octoverse-id/octonomy-js/blob/main/docs/api.md#methods) |
-| read every page of a list | [Walking every page](https://github.com/octoverse-id/octonomy-js/blob/main/docs/guide.md#walking-every-page-and-resuming) |
-| retry safely after a timeout | [Reconciling an uncertain write](https://github.com/octoverse-id/octonomy-js/blob/main/docs/guide.md#reconciling-an-uncertain-write) |
-| check the server's health | [Health probes](https://github.com/octoverse-id/octonomy-js/blob/main/docs/api.md#health-probes) |
-| receive a webhook | [Receiving a webhook](https://github.com/octoverse-id/octonomy-js/blob/main/docs/guide.md#receiving-a-webhook) |
-| test code that uses the SDK | [Running in tests](https://github.com/octoverse-id/octonomy-js/blob/main/docs/guide.md#running-in-tests) |
-| log, trace or retry requests | [Wrapping the injected fetch](https://github.com/octoverse-id/octonomy-js/blob/main/docs/guide.md#wrapping-the-injected-fetch) |
-| go through a proxy | [Proxies](https://github.com/octoverse-id/octonomy-js/blob/main/docs/guide.md#sending-requests-through-a-proxy) |
-| upgrade from 0.1.0 | [`docs/migration.md`](https://github.com/octoverse-id/octonomy-js/blob/main/docs/migration.md) |
+| configure the client | [Setting up a client](https://github.com/octoverse-id/octonomy-js/blob/v1.0.0-alpha.1/docs/guide.md#setting-up-a-client) |
+| read or write in one application or namespace | [Scoping](https://github.com/octoverse-id/octonomy-js/blob/v1.0.0-alpha.1/docs/guide.md#scoping-applications-and-namespaces) |
+| find every method and its endpoint | [`docs/api.md`](https://github.com/octoverse-id/octonomy-js/blob/v1.0.0-alpha.1/docs/api.md#methods) |
+| read every page of a list | [Walking every page](https://github.com/octoverse-id/octonomy-js/blob/v1.0.0-alpha.1/docs/guide.md#walking-every-page-and-resuming) |
+| retry safely after a timeout | [Reconciling an uncertain write](https://github.com/octoverse-id/octonomy-js/blob/v1.0.0-alpha.1/docs/guide.md#reconciling-an-uncertain-write) |
+| check the server's health | [Health probes](https://github.com/octoverse-id/octonomy-js/blob/v1.0.0-alpha.1/docs/api.md#health-probes) |
+| receive a webhook | [Receiving a webhook](https://github.com/octoverse-id/octonomy-js/blob/v1.0.0-alpha.1/docs/guide.md#receiving-a-webhook) |
+| test code that uses the SDK | [Running in tests](https://github.com/octoverse-id/octonomy-js/blob/v1.0.0-alpha.1/docs/guide.md#running-in-tests) |
+| log, trace or retry requests | [Wrapping the injected fetch](https://github.com/octoverse-id/octonomy-js/blob/v1.0.0-alpha.1/docs/guide.md#wrapping-the-injected-fetch) |
+| go through a proxy | [Proxies](https://github.com/octoverse-id/octonomy-js/blob/v1.0.0-alpha.1/docs/guide.md#sending-requests-through-a-proxy) |
+| upgrade from 0.1.0 | [`docs/migration.md`](https://github.com/octoverse-id/octonomy-js/blob/v1.0.0-alpha.1/docs/migration.md) |
 
 ## Authentication and tenant
 
@@ -138,7 +139,7 @@ Every request carries the config's credentials:
 | `X-Namespace-Type`, `X-Namespace-ID` | a call's `{ namespace }` (v2) | one request's namespace |
 | `X-Request-ID` | a call's `{ requestId }` | correlates the call with the server's logs |
 
-More: [Setting up a client](https://github.com/octoverse-id/octonomy-js/blob/main/docs/guide.md#setting-up-a-client) and [correlating requests](https://github.com/octoverse-id/octonomy-js/blob/main/docs/guide.md#correlating-requests).
+More: [Setting up a client](https://github.com/octoverse-id/octonomy-js/blob/v1.0.0-alpha.1/docs/guide.md#setting-up-a-client) and [correlating requests](https://github.com/octoverse-id/octonomy-js/blob/v1.0.0-alpha.1/docs/guide.md#correlating-requests).
 
 ## API version and namespaces
 
@@ -151,7 +152,7 @@ const scoped = { namespace: { type: "merchant", id: "store-42" } };
 await client.tags.list({ applicationId: "storefront", includeGlobal: true }, scoped);
 ```
 
-More: [Scoping](https://github.com/octoverse-id/octonomy-js/blob/main/docs/guide.md#scoping-applications-and-namespaces).
+More: [Scoping](https://github.com/octoverse-id/octonomy-js/blob/v1.0.0-alpha.1/docs/guide.md#scoping-applications-and-namespaces).
 
 ## Partial updates
 
@@ -161,7 +162,7 @@ More: [Scoping](https://github.com/octoverse-id/octonomy-js/blob/main/docs/guide
 await client.tags.update(tagId, { description: null }, { actorId: "svc-catalog" });
 ```
 
-More: [Partial updates](https://github.com/octoverse-id/octonomy-js/blob/main/docs/guide.md#partial-updates).
+More: [Partial updates](https://github.com/octoverse-id/octonomy-js/blob/v1.0.0-alpha.1/docs/guide.md#partial-updates).
 
 ## Errors
 
@@ -185,8 +186,8 @@ try {
 A request error says whether it changed anything (`sideEffects`) and whether resending it is safe
 (`retryable`); the SDK never retries on its own. **A write that timed out or lost its connection has
 an unknown outcome (`sideEffects: "unknown"`): re-read before you retry it.** More:
-[Errors and retries](https://github.com/octoverse-id/octonomy-js/blob/main/docs/guide.md#errors-and-retries)
-and [`docs/errors.md`](https://github.com/octoverse-id/octonomy-js/blob/main/docs/errors.md).
+[Errors and retries](https://github.com/octoverse-id/octonomy-js/blob/v1.0.0-alpha.1/docs/guide.md#errors-and-retries)
+and [`docs/errors.md`](https://github.com/octoverse-id/octonomy-js/blob/v1.0.0-alpha.1/docs/errors.md).
 
 ## Pagination
 
@@ -198,7 +199,7 @@ for await (const tag of client.tags.walk({ type: "label" })) {
 }
 ```
 
-More: [Walking every page](https://github.com/octoverse-id/octonomy-js/blob/main/docs/guide.md#walking-every-page-and-resuming).
+More: [Walking every page](https://github.com/octoverse-id/octonomy-js/blob/v1.0.0-alpha.1/docs/guide.md#walking-every-page-and-resuming).
 
 ## Resources
 
@@ -216,15 +217,15 @@ More: [Walking every page](https://github.com/octoverse-id/octonomy-js/blob/main
 A delete deactivates: the row is kept with `isActive: false`. A slug `tags.resolve` cannot match is a
 `ValidationError`, not a `NotFoundError`. `resources.replaceTags` with no tags removes every tag the
 resource has in that application and namespace. More:
-[Deletes, removes and replaces](https://github.com/octoverse-id/octonomy-js/blob/main/docs/guide.md#deletes-removes-and-replaces)
-and [`docs/api.md`](https://github.com/octoverse-id/octonomy-js/blob/main/docs/api.md).
+[Deletes, removes and replaces](https://github.com/octoverse-id/octonomy-js/blob/v1.0.0-alpha.1/docs/guide.md#deletes-removes-and-replaces)
+and [`docs/api.md`](https://github.com/octoverse-id/octonomy-js/blob/v1.0.0-alpha.1/docs/api.md).
 
 ## Health
 
 `client.health.ready()`, or `new OctonomyHealth({ baseUrl })` without a token, resolves `ok: false`
 when the server answers that it is not ready, and rejects when nothing usable answers. A probe is
 unauthenticated, so make one authenticated read at startup as well. More:
-[Health probes](https://github.com/octoverse-id/octonomy-js/blob/main/docs/api.md#health-probes).
+[Health probes](https://github.com/octoverse-id/octonomy-js/blob/v1.0.0-alpha.1/docs/api.md#health-probes).
 
 ## Webhooks
 
@@ -242,30 +243,30 @@ const valid = await verifyWebhook({
 ```
 
 The same event can arrive more than once, so dedupe on the signed body's `id`. More:
-[Receiving a webhook](https://github.com/octoverse-id/octonomy-js/blob/main/docs/guide.md#receiving-a-webhook).
+[Receiving a webhook](https://github.com/octoverse-id/octonomy-js/blob/v1.0.0-alpha.1/docs/guide.md#receiving-a-webhook).
 
 ## Testing
 
 Inject a `fetch` that answers from your test's data, with the server's full response shape; in a
 jsdom or happy-dom suite, run SDK tests in the `node` environment. More:
-[Running in tests](https://github.com/octoverse-id/octonomy-js/blob/main/docs/guide.md#running-in-tests).
+[Running in tests](https://github.com/octoverse-id/octonomy-js/blob/v1.0.0-alpha.1/docs/guide.md#running-in-tests).
 
 ## Documentation
 
-- [Guide](https://github.com/octoverse-id/octonomy-js/blob/main/docs/guide.md): task walkthroughs.
-- [API mapping](https://github.com/octoverse-id/octonomy-js/blob/main/docs/api.md): methods, endpoints, signatures and models.
-- [Errors](https://github.com/octoverse-id/octonomy-js/blob/main/docs/errors.md): every error and refusal, with its Fix.
-- [Migration](https://github.com/octoverse-id/octonomy-js/blob/main/docs/migration.md): from 0.1.0.
-- [Versioning](https://github.com/octoverse-id/octonomy-js/blob/main/docs/versioning.md): SemVer, supported servers and Node.js lines.
-- [Architecture](https://github.com/octoverse-id/octonomy-js/blob/main/docs/architecture.md) and [development](https://github.com/octoverse-id/octonomy-js/blob/main/docs/development.md): for contributors.
-- [CHANGELOG](https://github.com/octoverse-id/octonomy-js/blob/main/CHANGELOG.md)
+- [Guide](https://github.com/octoverse-id/octonomy-js/blob/v1.0.0-alpha.1/docs/guide.md): task walkthroughs.
+- [API mapping](https://github.com/octoverse-id/octonomy-js/blob/v1.0.0-alpha.1/docs/api.md): methods, endpoints, signatures and models.
+- [Errors](https://github.com/octoverse-id/octonomy-js/blob/v1.0.0-alpha.1/docs/errors.md): every error and refusal, with its Fix.
+- [Migration](https://github.com/octoverse-id/octonomy-js/blob/v1.0.0-alpha.1/docs/migration.md): from 0.1.0.
+- [Versioning](https://github.com/octoverse-id/octonomy-js/blob/v1.0.0-alpha.1/docs/versioning.md): SemVer, supported servers and Node.js lines.
+- [Architecture](https://github.com/octoverse-id/octonomy-js/blob/v1.0.0-alpha.1/docs/architecture.md) and [development](https://github.com/octoverse-id/octonomy-js/blob/v1.0.0-alpha.1/docs/development.md): for contributors.
+- [CHANGELOG](https://github.com/octoverse-id/octonomy-js/blob/v1.0.0-alpha.1/CHANGELOG.md)
 
 ## Contributing and security
 
-See [CONTRIBUTING.md](https://github.com/octoverse-id/octonomy-js/blob/main/CONTRIBUTING.md),
-[CODE_OF_CONDUCT.md](https://github.com/octoverse-id/octonomy-js/blob/main/CODE_OF_CONDUCT.md) and
-[SECURITY.md](https://github.com/octoverse-id/octonomy-js/blob/main/SECURITY.md).
+See [CONTRIBUTING.md](https://github.com/octoverse-id/octonomy-js/blob/v1.0.0-alpha.1/CONTRIBUTING.md),
+[CODE_OF_CONDUCT.md](https://github.com/octoverse-id/octonomy-js/blob/v1.0.0-alpha.1/CODE_OF_CONDUCT.md) and
+[SECURITY.md](https://github.com/octoverse-id/octonomy-js/blob/v1.0.0-alpha.1/SECURITY.md).
 
 ## License
 
-Apache License 2.0: see [LICENSE](https://github.com/octoverse-id/octonomy-js/blob/main/LICENSE).
+Apache License 2.0: see [LICENSE](https://github.com/octoverse-id/octonomy-js/blob/v1.0.0-alpha.1/LICENSE).

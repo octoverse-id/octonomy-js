@@ -1,6 +1,6 @@
 {
   "name": "@octoverse-id/octonomy",
-  "version": "0.1.0",
+  "version": "1.0.0-alpha.1",
   "description": "Official TypeScript SDK for Octonomy — multi-tenant tag management and taxonomy service.",
   "keywords": [
     "octonomy",

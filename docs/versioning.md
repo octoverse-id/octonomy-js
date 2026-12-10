@@ -29,28 +29,28 @@ public-API report; after it, a change to the report ships only in another rc), t
 carries no code change since the last rc. [release.md](release.md#stages) gives each stage's
 dist-tag, install line and CHANGELOG section.
 
-## Pre-1.0 (current: 0.x)
+## Before 1.0.0
 
-While the SDK is `0.x`, the public API may still change between minor versions as resource coverage is
-filled in. We still record every user-facing change in the CHANGELOG and avoid gratuitous breakage.
+Until `1.0.0-rc.1`, the public API may still change between prereleases. From `1.0.0-rc.1` the
+public-API report is frozen, as above. Every user-facing change is recorded in the CHANGELOG, and none
+is made without a reason. `0.1.0` was prepared but never published; there is no `0.x` line.
 
 ## Bump rules
 
 Decide the bump from the **most significant** change in the release.
 
-### PATCH — `0.1.x` / `1.0.x`
+### PATCH — `1.0.x`
 Backward-compatible **bug fixes**. No change to the public API.
 - Examples: fix a header, correct envelope parsing, fix a query param name.
 
-### MINOR — `0.x.0` / `1.x.0`
+### MINOR — `1.x.0`
 Backward-compatible **additions** to the public API.
 - Examples: a new resource service, a new method, a new optional field on a `*Params` type, a new
   error class.
-- In `1.x`, existing callers keep compiling and working unchanged. In `0.x`, additive is preferred but
-  a necessary breaking change may ride a minor bump (documented in the CHANGELOG).
+- Existing callers keep compiling and working unchanged.
 
 ### MAJOR — `x.0.0`
-Backward-**incompatible** changes to the public API once the SDK is `1.0.0`.
+Backward-**incompatible** changes to the public API.
 - Examples: removing/renaming an export, changing a method signature, changing a model's field types,
   changing the module/exports layout.
 
