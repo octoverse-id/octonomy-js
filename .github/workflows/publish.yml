@@ -487,7 +487,10 @@ jobs:
             echo "::error::next names '$next', not $VERSION"
             exit 1
           fi
-          if [ "$PRERELEASE" = false ] && [ "$latest" != "$VERSION" ] && [ "$latest" != "$LATEST_RECOVERY" ]; then
+          # An empty LATEST_RECOVERY records no recovery and excuses nothing, so a stable release
+          # whose latest is missing fails here.
+          if [ "$PRERELEASE" = false ] && [ "$latest" != "$VERSION" ] &&
+            { [ -z "$LATEST_RECOVERY" ] || [ "$latest" != "$LATEST_RECOVERY" ]; }; then
             echo "::error::latest names '$latest', not $VERSION"
             exit 1
           fi
