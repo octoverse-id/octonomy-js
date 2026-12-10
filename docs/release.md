@@ -117,18 +117,27 @@ Smoke installs the candidate into an empty project outside the checkout, using
 `--ignore-scripts`. It runs the README quickstart against the pinned Octonomy harness and writes the
 candidate's tag, commit, sha512 and stage id to its job summary.
 
-- **`smoke.yml`** (PR 12) takes the publish run id. It downloads that run's `package` artifact
-  (`actions: read`, no npm credential), verifies its sha256 against the build job's, and runs the
-  quickstart twice.
-- **Until `smoke.yml` exists**, smoke the artifact by hand:
+Run `.github/workflows/smoke.yml` from `main`; it holds no npm credential and no write permission.
+
+- **Before approval**, with the publish run id:
 
   ```bash
-  gh run download <publish run id> -n package -D /tmp/candidate
-  sha256sum /tmp/candidate/*.tgz        # must equal the run summary's sha256
-  mkdir /tmp/smoke && cd /tmp/smoke && npm init -y >/dev/null
-  npm install --ignore-scripts /tmp/candidate/*.tgz
-  # then run the README quickstart against the harness (docs/development.md)
+  gh workflow run smoke.yml --ref main -f run_id=<publish run id>
   ```
+
+  It checks the run is a publish run for a release tag that still names the built commit, downloads
+  that run's `package` artifact (`actions: read`), and checks the tarball's sha256 and sha512 against
+  the build job's `digests.txt` and its version against the tag. It boots the pinned harness, then
+  `scripts/smoke-quickstart.sh` takes the first `js` block of the README inside the tarball and runs
+  it twice with the harness's `tags:read`-only token. Each run must print that README's `text` block
+  exactly. Last, it checks the integrity npm recorded at install against the tarball's.
+- **After approval**, with the version: `gh workflow run smoke.yml --ref main -f version=<version>`
+  smokes what `npm install` resolves, and checks the installed integrity against npm's
+  `dist.integrity`.
+
+The job summary records the tag, the commit, the sha512, the stage id (read from the stage job's log,
+or `not staged yet`), the harness boot time and each run's time. `make smoke` runs the same script on
+this checkout's build against the dev server (`make dev-server` first).
 
 **Reruns.**
 - **While a stage is pending:** rerun smoke on the same run id as often as needed. The artifact is

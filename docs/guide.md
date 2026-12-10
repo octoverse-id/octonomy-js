@@ -512,6 +512,9 @@ const client = new Octonomy({
 });
 ```
 
+CI runs this block as written through a local forward proxy on Node.js 22.19.0 and 24, and fails if
+any request reaches the server without the proxy.
+
 Node.js 22.21+ and 24.5+ also accept `node --use-env-proxy`, which makes the global `fetch` apply
 those variables. The SDK works with it but does not rely on it: earlier 22.x and 24.x releases lack
 the flag.

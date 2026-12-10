@@ -42,6 +42,16 @@ make version-check          # the version stamps, CHANGELOG, README install line
 make promotion-check TAG=vX.Y.Z  # a stable release changes only release metadata since its last rc
 ```
 
+The packed SDK outside the checkout (each installs the tarball with `--ignore-scripts` into an
+empty project, so the package name resolves to what was installed):
+
+```bash
+make floor-check  # import + require it and make one request on this Node (CI's floor job: 22.0.0)
+make proxy-check  # run the guide's proxy recipe as written through a local forward proxy, with
+                  # scripts/proxy-check's pinned undici (CI: Node 22.19.0 and 24)
+make smoke        # run the packed README's quickstart twice on the dev server, read-only token
+```
+
 `make release-check` runs the full pre-release gate (lint, typecheck, test, package-check,
 release-tooling-check, version-check). [release.md](release.md) is the release runbook.
 
@@ -55,8 +65,8 @@ from a queue of canned responses and fails on any request beyond it:
 - **Response side:** the decoded model / `Page`, camelCase mapping, and error→class assertions via
   `rejects.toBeInstanceOf(...)` or a try/catch on `ApiError`.
 - **Captured fixtures:** every 2xx reply comes from `test/corpus.ts`: `replay(fixture(name))` (a real
-  server capture in `test/fixtures/`), `vector(name)`, `mutated(fixture, change)` or
-  `malformed(label, response)`. The fake `fetch` refuses a hand-written 2xx, and
+  server capture in `test/fixtures/`), `vector(name)`, `completed(name, model, page?)`,
+  `mutated(fixture, change)` or `malformed(label, response)`. The fake `fetch` refuses a hand-written 2xx, and
   `expectCapturedRequest()` checks the SDK sent the captured request. See `test/fixtures/README.md`.
 
 Transport behavior that depends on the platform `fetch` (a closed port, a body the server stops
@@ -137,3 +147,8 @@ came from and its sha256. When targeting a new server release:
    cover; reconcile the model types and decoders, and review
    [spec-divergences.md](spec-divergences.md).
 4. Record the release in [versioning.md](versioning.md).
+
+`.github/workflows/contract-drift.yml` runs this check weekly. Its read-only job finds the newest
+server release, diffs its specs with the vendored ones, runs the integration suite against its image
+and runs `make verify-corpus`. A second job, the only one that can write, files an issue, or comments
+on the open one, from that result alone.

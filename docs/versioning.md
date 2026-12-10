@@ -83,7 +83,11 @@ The sibling SDKs target the same surface:
 
 ## Node.js support
 
-`engines.node` is `>=22`. CI builds and tests on Node.js 22 and 24. Node.js 20 reached its upstream
+`engines.node` is `>=22`. CI builds and tests on Node.js 22 and 24, and its `floor` job installs the
+packed tarball on Node.js 22.0.0, with no dev tooling, imports and requires it and makes one request
+(`make floor-check`). The [proxy recipe](guide.md#sending-requests-through-a-proxy) needs `undici@8`,
+so Node.js 22.19.0 or later; CI's `proxy` job runs it as written on 22.19.0 and 24 (`make proxy-check`).
+Node.js 20 reached its upstream
 end-of-life on 2026-04-30, and the next majors of the build and test toolchain drop it. A Node.js line
 past its end-of-life may be dropped in a minor release, announced in the CHANGELOG one minor release
 ahead.

@@ -96,7 +96,9 @@ caller ─▶ service.method ─▶ Caller.call ─▶ Transport.one/many/none �
   table and a shrinking pending list, and checks `docs/api.md` against `OPERATIONS`.
 - **Tests replay the real server:** every 2xx reply comes from `test/corpus.ts`: a fixture captured
   from a running Octonomy (`test/fixtures/`), a behavior vector, a fixture with one recorded change,
-  or a named malformed shape. The fake `fetch` refuses a hand-written 2xx. `test/vendored.json` pins
+  or a named malformed shape. The fake `fetch` refuses a hand-written 2xx. Every octonomy-go behavior
+  vector has a committed classification (`test/behavior-vectors.table.ts`), and every one with a
+  form in this API runs against the SDK and is held to it. `test/vendored.json` pins
   each vendored file by sha256, and `make verify-corpus` re-fetches them from upstream. See
   `test/fixtures/README.md`.
 - **camelCase ↔ snake_case:** the public API is camelCase (idiomatic TS). Each operation entry's

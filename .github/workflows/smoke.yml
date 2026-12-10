@@ -1,0 +1,287 @@
+name: Smoke
+
+# Smokes one release candidate (docs/release.md, "Smoke"; ENG-36): installs it with --ignore-scripts
+# into an empty project outside the checkout, takes the quickstart from the README it ships, and runs
+# that twice against the pinned Octonomy harness with a tags:read-only token, requiring the README's
+# expected output each time (scripts/smoke-quickstart.sh). Run it from main with one input:
+#
+#   run_id   before approval: the publish run that built the candidate. Smoke that run's `package`
+#            artifact, the tarball the stage holds, after checking it against the build job's
+#            digests. Then match the summary's sha512 to the stage's integrity before approving.
+#   version  after approval: a version npm serves. Smoke what `npm install` resolves.
+#
+# It holds no npm credential and no write permission, and its summary records which bytes it ran.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Before approval: the id of the publish run whose tarball to smoke."
+        required: false
+        default: ""
+        type: string
+      version:
+        description: "After approval: the npm version to smoke (X.Y.Z, X.Y.Z-alpha.N or X.Y.Z-rc.N)."
+        required: false
+        default: ""
+        type: string
+
+# No workflow-level permissions: the one job asks for what it needs.
+permissions: {}
+
+env:
+  PACKAGE: "@octoverse-id/octonomy"
+
+# bash with pipefail in every step.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read # read the publish run, its stage job's log and its artifact
+    steps:
+      - name: Check the ref and the input
+        id: input
+        # The inputs reach the shell only through env, and only once they match a pattern.
+        env:
+          REF: ${{ github.ref }}
+          RUN_ID: ${{ inputs.run_id }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [ "$REF" != "refs/heads/main" ]; then
+            echo "::error::smoke from main, not $REF: its summary is evidence for a release"
+            exit 1
+          fi
+          if [ -n "$RUN_ID" ] && [ -n "$VERSION" ]; then
+            echo "::error::give run_id or version, not both"
+            exit 1
+          fi
+          if [ -n "$RUN_ID" ]; then
+            if ! [[ $RUN_ID =~ ^[0-9]{1,20}$ ]]; then
+              echo "::error::run_id must be the numeric id of a publish run"
+              exit 1
+            fi
+            echo "mode=candidate" >>"$GITHUB_OUTPUT"
+          elif [ -n "$VERSION" ]; then
+            if ! [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|rc)\.[0-9]+)?$ ]]; then
+              echo "::error::version must be X.Y.Z, X.Y.Z-alpha.N or X.Y.Z-rc.N"
+              exit 1
+            fi
+            echo "mode=public" >>"$GITHUB_OUTPUT"
+          else
+            echo "::error::give run_id (before approval) or version (after)"
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # No `cache:` and no install in the checkout: the candidate is the only package installed.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Read the publish run
+        id: run
+        if: steps.input.outputs.mode == 'candidate'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          set -euo pipefail
+          read -r path event tag sha < <(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" \
+            --jq '[.path, .event, .head_branch, .head_sha] | @tsv')
+          if [ "$path" != .github/workflows/publish.yml ] || [ "$event" != push ]; then
+            echo "::error::run $RUN_ID is not a publish run for a release tag ($path, $event)"
+            exit 1
+          fi
+          if ! [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-(alpha|rc)\.[0-9]+)?$ ]]; then
+            echo "::error::run $RUN_ID ran for $tag, which is not a release tag"
+            exit 1
+          fi
+          tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)
+          if [ "$tag_sha" != "$sha" ]; then
+            echo "::error::$tag now names $tag_sha, but run $RUN_ID built $sha; release tags never move"
+            exit 1
+          fi
+          jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs" \
+            --jq '.jobs[] | [.name, .id, (.conclusion // "pending")] | @tsv')
+          build=$(awk -F'\t' '$1 == "build" { print $3 }' <<<"$jobs")
+          if [ "$build" != success ]; then
+            echo "::error::run $RUN_ID's build job is '${build:-missing}', so it uploaded no checked tarball"
+            exit 1
+          fi
+          # The stage job prints npm's reply, which names the stage. Before the owner approves the
+          # npm environment there is no stage yet; smoking then is fine.
+          stage_id="not staged yet"
+          read -r stage_job stage_state < <(awk -F'\t' '$1 == "stage" { print $2, $3 }' <<<"$jobs") || true
+          if [ "${stage_state:-}" = success ]; then
+            stage_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$stage_job/logs" |
+              grep -oE '"stageId": *"[A-Za-z0-9._-]+"' | head -n1 | sed -E 's/.*"([^"]+)"$/\1/') || true
+            stage_id=${stage_id:-"not in the stage job's log: read it with npm stage list"}
+          fi
+          {
+            echo "tag=$tag"
+            echo "sha=$sha"
+            echo "version=${tag#v}"
+            echo "stage_id=$stage_id"
+          } >>"$GITHUB_OUTPUT"
+
+      - name: Download the tarball the publish run checked
+        if: steps.input.outputs.mode == 'candidate'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
+          path: ${{ runner.temp }}/pack
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check it is the build job's tarball, for the tagged version
+        id: candidate
+        if: steps.input.outputs.mode == 'candidate'
+        # digests.txt is what the build job computed when it packed, and the stage job staged only a
+        # tarball matching it. The owner closes the loop by matching this run's sha512 to the stage.
+        env:
+          VERSION: ${{ steps.run.outputs.version }}
+        run: |
+          set -euo pipefail
+          mapfile -t tarballs < <(find "$RUNNER_TEMP/pack" -maxdepth 1 -name '*.tgz')
+          if [ "${#tarballs[@]}" != 1 ]; then
+            echo "::error::the package artifact holds ${#tarballs[@]} tarballs, not one"
+            exit 1
+          fi
+          tarball=${tarballs[0]}
+          sha256=$(sha256sum "$tarball" | cut -d' ' -f1)
+          integrity="sha512-$(openssl dgst -sha512 -binary "$tarball" | base64 -w0)"
+          if [ "$sha256" != "$(sed -n 's/^sha256=//p' "$RUNNER_TEMP/pack/digests.txt")" ] ||
+            [ "$integrity" != "$(sed -n 's/^integrity=//p' "$RUNNER_TEMP/pack/digests.txt")" ]; then
+            echo "::error::the downloaded tarball's digests differ from the build job's"
+            exit 1
+          fi
+          packed=$(tar -xzOf "$tarball" package/package.json | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).version')
+          if [ "$packed" != "$VERSION" ]; then
+            echo "::error::the tarball holds $packed, not $VERSION"
+            exit 1
+          fi
+          {
+            echo "tarball=$tarball"
+            echo "integrity=$integrity"
+          } >>"$GITHUB_OUTPUT"
+
+      - name: Read the public version
+        id: public
+        if: steps.input.outputs.mode == 'public'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          integrity=$(npm view "$PACKAGE@$VERSION" dist.integrity 2>/dev/null || true)
+          if [ -z "$integrity" ]; then
+            echo "::error::npm does not serve $PACKAGE@$VERSION"
+            exit 1
+          fi
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/v$VERSION" --jq .sha 2>/dev/null || true)
+          if [ -z "$sha" ]; then
+            echo "::error::npm serves $VERSION, but the repository has no tag v$VERSION"
+            exit 1
+          fi
+          {
+            echo "tag=v$VERSION"
+            echo "sha=$sha"
+            echo "integrity=$integrity"
+          } >>"$GITHUB_OUTPUT"
+
+      - name: Boot the harness (the pinned Octonomy 3.2.2, seeded)
+        id: harness
+        run: |
+          set -euo pipefail
+          started=$(date +%s)
+          sh scripts/octonomy-harness.sh up
+          echo "seconds=$(($(date +%s) - started))" >>"$GITHUB_OUTPUT"
+
+      - name: Run the installed README's quickstart twice, with the tags:read-only token
+        id: smoke
+        env:
+          SPEC: ${{ steps.candidate.outputs.tarball || inputs.version }}
+          INTEGRITY: ${{ steps.candidate.outputs.integrity || steps.public.outputs.integrity }}
+        # The candidate's code runs here. It gets an emptied environment: PATH, HOME, the package
+        # name and the three variables the quickstart reads, whose token can read tags and nothing
+        # else. The harness masked every token in this log when it minted it.
+        run: |
+          set -euo pipefail
+          env_file=$(sh scripts/octonomy-harness.sh env)
+          case $env_file in /*) ;; *) env_file="./$env_file" ;; esac
+          value() { sed -n "s/^$1=//p" "$env_file"; }
+          dir="$RUNNER_TEMP/smoke"
+          status=0
+          env -i PATH="$PATH" HOME="$HOME" SMOKE_PACKAGE="$PACKAGE" \
+            OCTONOMY_BASE_URL="$(value OCTONOMY_TEST_BASE_URL)" \
+            OCTONOMY_TOKEN="$(value OCTONOMY_TEST_READ_TOKEN)" \
+            OCTONOMY_TENANT_ID="$(value OCTONOMY_TEST_TENANT_ID)" \
+            ./scripts/smoke-quickstart.sh "$SPEC" "$dir" >"$RUNNER_TEMP/smoke.txt" 2>&1 || status=$?
+          cat "$RUNNER_TEMP/smoke.txt"
+          # Each run's time, recorded before failing, so the summary shows which run failed.
+          {
+            echo "run1=$(sed -n 's/^run 1: //p' "$RUNNER_TEMP/smoke.txt")"
+            echo "run2=$(sed -n 's/^run 2: //p' "$RUNNER_TEMP/smoke.txt")"
+          } >>"$GITHUB_OUTPUT"
+          [ "$status" = 0 ] || exit "$status"
+          installed=$(node -p 'require(process.argv[1]).packages["node_modules/" + process.argv[2]].integrity' \
+            "$dir/package-lock.json" "$PACKAGE")
+          if [ "$installed" != "$INTEGRITY" ]; then
+            echo "::error::npm installed integrity $installed, not the candidate's $INTEGRITY"
+            exit 1
+          fi
+
+      - name: Record what was smoked
+        if: always() && steps.input.outputs.mode != ''
+        env:
+          MODE: ${{ steps.input.outputs.mode }}
+          RESULT: ${{ steps.smoke.outcome }}
+          RUN_ID: ${{ inputs.run_id }}
+          TAG: ${{ steps.run.outputs.tag || steps.public.outputs.tag }}
+          SHA: ${{ steps.run.outputs.sha || steps.public.outputs.sha }}
+          INTEGRITY: ${{ steps.candidate.outputs.integrity || steps.public.outputs.integrity }}
+          STAGE_ID: ${{ steps.run.outputs.stage_id || (steps.input.outputs.mode == 'public' && 'none (smoked the public version)') || 'unread' }}
+          BOOT: ${{ steps.harness.outputs.seconds }}
+          RUN1: ${{ steps.smoke.outputs.run1 }}
+          RUN2: ${{ steps.smoke.outputs.run2 }}
+        run: |
+          set -euo pipefail
+          source="npm"
+          [ "$MODE" = candidate ] && source="publish run $RUN_ID's package artifact"
+          {
+            echo "### Smoke of $PACKAGE ${TAG:-(unread)}: ${RESULT:-not run}"
+            echo
+            echo "| | |"
+            echo "| --- | --- |"
+            echo "| installed from | $source |"
+            echo "| tag | \`${TAG:-unread}\` |"
+            echo "| commit | \`${SHA:-unread}\` |"
+            echo "| integrity (sha512) | \`${INTEGRITY:-unread}\` |"
+            echo "| stage id | \`$STAGE_ID\` |"
+            echo "| harness boot | ${BOOT:-?}s |"
+            echo "| quickstart run 1 | ${RUN1:-failed or not run} |"
+            echo "| quickstart run 2 | ${RUN2:-failed or not run} |"
+            echo
+            if [ "$MODE" = candidate ]; then
+              echo "Before approving with npm 2FA, the stage's integrity must equal the sha512 above"
+              echo "(docs/release.md, \"Approving a staged version\")."
+            fi
+          } >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Print the harness logs
+        if: failure()
+        run: sh scripts/octonomy-harness.sh logs || true
+
+      - name: Remove the harness
+        if: always()
+        run: sh scripts/octonomy-harness.sh down || true

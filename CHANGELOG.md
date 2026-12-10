@@ -122,6 +122,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     and checks their links and anchors (`make check-docs`).
   - `docs/versioning.md` states which servers are verified (3.2.2, on both API versions) and which
     are only expected to work, the Node.js policy and the deprecation policy.
+- Conformance checks ([#82](https://github.com/octoverse-id/octonomy-js/issues/82)):
+  - Every octonomy-go behavior vector (78 response, 55 request) has a committed classification: the
+    same outcome as Go's, stricter decoding that reaches Go's outcome once the sparse vector is
+    filled from a capture, a divergence naming its plan decision, or an input this API cannot
+    express (21 request vectors). Every other vector runs against the SDK on each surface it names,
+    and its outcome is held to its row.
+  - `smoke.yml` installs a release candidate (a publish run's checked tarball, or a version on npm)
+    with `--ignore-scripts` outside the checkout, and runs the quickstart from the README it ships
+    twice against Octonomy 3.2.2 with a read-only token. Its summary records the tag, commit, sha512
+    and stage id.
+  - CI runs `make check` on Node.js 22 and 24, installs the packed tarball on Node.js 22.0.0 and
+    makes a request, and runs the guide's proxy recipe as written through a local forward proxy on
+    Node.js 22.19.0 and 24 with a pinned undici.
+  - A weekly contract-drift workflow checks the newest server release's specs, image and the
+    vendored corpus, and files an issue when they drift; the job that can write never runs the
+    server.
 - Webhook signature verification ([#78](https://github.com/octoverse-id/octonomy-js/issues/78)):
   - `verifyWebhook({ secret, signatureHeader, rawBody })` resolves `true` only when
     `X-Octonomy-Signature` is exactly `sha256=` and the 64 hex digits (either case, surrounding

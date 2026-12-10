@@ -9,12 +9,13 @@ headers).
 **Every 2xx reply in a test comes from `test/corpus.ts`, never from a hand-written body**, so a test
 cannot agree with its author instead of with the server. That is how octonomy-js#49 shipped: the tests
 mocked a bare resource, the server wraps it in `{"data": {...}}`, and both create/get/update suites
-passed while returning empty models. The fake `fetch` refuses any other 2xx. The four sources:
+passed while returning empty models. The fake `fetch` refuses any other 2xx. The sources:
 
 | Source | What it replays |
 | ------ | --------------- |
 | `replay(fixture(name))` | A file in this directory, as the server sent it. |
-| `vector(name)` | A response from octonomy-go's behavior vectors (`test/vectors/behavior_vectors.json`). |
+| `vector(name)` | A response from octonomy-go's behavior vectors (`test/vectors/behavior_vectors.json`), with the padded and nested bodies its README describes built out. |
+| `completed(name, model, page?)` | A success vector whose sparse rows are filled from a captured fixture's resource (and its pagination from `page`), never overriding a field the vector sets. For the vectors this SDK decodes more strictly than octonomy-go. |
 | `mutated(fixture, change)` | A fixture with one recorded change (a field dropped or retyped, an unknown field added), for decoder tests. |
 | `malformed(label, response)` | A named shape no conforming server sends, such as a proxy's HTML page. |
 
@@ -29,6 +30,15 @@ passed while returning empty models. The fake `fetch` refuses any other 2xx. The
 | Server | Octonomy `3.2.2`, image `ghcr.io/octoverse-id/octonomy:3.2.2@sha256:9ccf69eb81d085a2932b320d5c04305a32f46ae23ca4b67a430639b806a13187` |
 | Generator | octonomy-php `scripts/capture-fixtures.php` (ids, times and request ids are normalized) |
 | License | Apache-2.0, same as this repository |
+
+`test/behavior-vectors.test.ts` gives every behavior vector a committed row in
+`test/behavior-vectors.table.ts`: **adopt** (this SDK reaches octonomy-go's outcome, or for a refusal
+one `REASONS` lists), **strict** (it decodes more strictly, and reaches Go's outcome once `completed()`
+fills the vector), **diverge** (a named plan decision) or **n/a** (the input has no form in this API).
+Every response vector, and every request vector with a form here, runs on each surface it names and
+is held to its row; an n/a vector does not run. The test fails on a vector without a row, a row
+without a vector, a reason `REASONS` does not classify, or a vector field the runner does not model,
+so a new vendored vector needs a row.
 
 Every vendored file is byte-identical to its source. `test/vendored.json` records each one's
 repository, commit, upstream path and sha256:

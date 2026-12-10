@@ -8,7 +8,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 scripts=$PWD/scripts
 repo=$(mktemp -d "${TMPDIR:-/tmp}/release-tooling.XXXXXX")
-trap 'rm -rf "$repo" "$repo.root" "$repo.pack"' EXIT
+trap 'rm -rf "$repo" "$repo.root" "$repo.pack" "$repo.smoke"' EXIT
 
 # Hermetic git: no global or system config (a CI runner has no identity, a laptop may sign
 # commits or run hooks), and one identity for every commit and tag below.
@@ -256,6 +256,40 @@ expect 1 "a missing NOTICE" -- "$scripts/check-tarball.sh" "$(pack no-notice "" 
 echo "not a tarball" >"$repo.pack/plain.tgz"
 expect 2 "a file that is not a tarball" -- "$scripts/check-tarball.sh" "$repo.pack/plain.tgz"
 expect 2 "check-tarball without arguments" -- "$scripts/check-tarball.sh"
+
+# --- smoke-quickstart.sh -------------------------------------------------------------------------
+# A package whose README quickstart prints fixed text, packed offline: the smoke installs it, runs the
+# README's ```js block twice and compares each output with the ```text block after it.
+readme() { # QUICKSTART OUTPUT: a README whose quickstart is QUICKSTART and whose output block is OUTPUT
+  # shellcheck disable=SC2016 # Markdown fences, not shell
+  printf '# SDK\n\n```bash\nnpm install x\n```\n\n```js\n%s\n```\n\nIt prints:\n\n```text\n%s\n```\n' "$1" "$2"
+}
+smoke_pack() { # NAME (README on stdin): pack a package with that README; print the tarball's path
+  local dir="$repo.smoke/src-$1"
+  mkdir -p "$dir" "$repo.smoke/packs"
+  printf '{ "name": "%s", "version": "1.0.0" }\n' "$name" >"$dir/package.json"
+  cat >"$dir/README.md"
+  (cd "$dir" && npm pack --ignore-scripts --pack-destination "$repo.smoke/packs" >/dev/null 2>&1)
+  mv "$repo.smoke/packs/example-sdk-1.0.0.tgz" "$repo.smoke/packs/$1.tgz"
+  echo "$repo.smoke/packs/$1.tgz"
+}
+smoke() { # LABEL CODE TARBALL
+  expect "$2" "smoke: $1" -- env SMOKE_PACKAGE="$name" "$scripts/smoke-quickstart.sh" "$3" "$repo.smoke/run-$1"
+}
+smoke "the README's output, twice" 0 "$(readme 'console.log("3 color tags");' '3 color tags' | smoke_pack ok)"
+smoke "other output" 1 "$(readme 'console.log("4 color tags");' '3 color tags' | smoke_pack other)"
+smoke "a quickstart that throws" 1 "$(readme 'throw new Error("down");' '3 color tags' | smoke_pack throws)"
+smoke "output that differs on the second run" 1 "$(readme 'import { existsSync, writeFileSync } from "node:fs";
+console.log(existsSync("seen") ? "again" : "3 color tags");
+writeFileSync("seen", "");' '3 color tags' | smoke_pack second)"
+smoke "a README with no quickstart" 3 "$(printf '# SDK\n' | smoke_pack none)"
+smoke "a quickstart with no output block" 3 "$(readme 'console.log(1);' '1' | sed '/^```text$/,$d' | smoke_pack no-output)"
+expect 2 "smoke: neither a version nor a tarball" -- "$scripts/smoke-quickstart.sh" latest "$repo.smoke/run-bad"
+expect 2 "smoke: a version with a shell metacharacter" -- "$scripts/smoke-quickstart.sh" '1.0.0;id' "$repo.smoke/run-bad"
+mkdir -p "$repo.smoke/full" && touch "$repo.smoke/full/x"
+expect 2 "smoke: a directory that is not empty" -- "$scripts/smoke-quickstart.sh" "$repo.smoke/packs/ok.tgz" "$repo.smoke/full"
+expect 2 "smoke: a directory inside a checkout" -- "$scripts/smoke-quickstart.sh" "$repo.smoke/packs/ok.tgz" "$repo/inside"
+expect 2 "smoke without arguments" -- "$scripts/smoke-quickstart.sh"
 
 [ "$failures" = 0 ] || exit 1
 echo "release-tooling-test OK"
