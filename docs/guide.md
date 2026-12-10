@@ -193,16 +193,22 @@ namespace:
 
 | The write | Read | Then |
 | --------- | ---- | ---- |
-| `tags.create` | `tags.list({ applicationId, type, slug })` | found: it landed |
-| `vocabularies.create` | `vocabularies.list({ applicationId, slug })` | found: it landed |
-| `aliases.create` | `aliases.list({ applicationId, slug })` | found: it landed |
+| `tags.create` | `tags.walk({ applicationId, includeShared: false, type, slug })` | a row whose `applicationId` is the one you sent: it landed |
+| `vocabularies.create` | `vocabularies.walk({ applicationId, includeShared: false, slug })` | a row whose `applicationId` is the one you sent: it landed |
+| `aliases.create` | `aliases.walk({ applicationId, includeShared: false, slug })` | a row whose `applicationId` is the one you sent: it landed |
 | `assignments.create` by `tagId` | none needed | resend it: the server finds the assignment the first attempt made |
 | `assignments.create` by `aliasId` or `aliasSlug`, `remove`, `bulkAssign`, `bulkRemove`, `resources.replaceTags` | `resources.walkTags(resourceType, resourceId, { applicationId, includeInactive: true })`, every page | compare with what you meant to set; without `includeInactive`, an assignment of an inactive tag looks removed |
 | any `update` | `get(id, { applicationId })` | compare the fields you sent |
 | any `delete` | `get(id, { applicationId })` | `isActive: false`: it landed |
 
+Match a create's `applicationId` exactly (`null` for a shared row): a shared row and an application's
+row can have the same slug. `includeShared: false` leaves an application's read with its own rows,
+but no filter leaves a read with the shared rows alone, so a shared create walks every application's
+rows and keeps the one whose `applicationId` is `null`.
+
 An assignment created by alias is not safe to resend blindly: the alias may point at another tag by
-then. For example, a tag create that finds an earlier attempt's tag instead of making a second one:
+then. For example, a shared tag create that finds an earlier attempt's tag instead of making a
+second one:
 
 ```ts
 import { setTimeout } from "node:timers/promises";
@@ -212,9 +218,11 @@ async function ensureTag(slug: string, name: string): Promise<Tag> {
   for (let attempt = 1; ; attempt += 1) {
     try {
       if (attempt > 1) {
-        // An earlier attempt, or another writer, may have made it.
-        const found = (await client.tags.list({ type: "label", slug })).data[0];
-        if (found !== undefined) return found;
+        // An earlier attempt, or another writer, may have made it. Only the shared row
+        // counts: an application's tag can have the same slug.
+        for await (const tag of client.tags.walk({ type: "label", slug })) {
+          if (tag.applicationId === null) return tag;
+        }
       }
       return await client.tags.create({ name, slug, type: "label" });
     } catch (error) {
