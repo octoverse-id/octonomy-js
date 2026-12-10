@@ -250,6 +250,29 @@ describe("request context", () => {
     expect(error.message).toContain("GET /octonomy/api/v2/tags:");
     expect(error.message).not.toContain("slug=red");
   });
+
+  it("scrubs the token from the namespace, request id and origin it keeps", async () => {
+    const server = makeClient([{ status: 404, data: envelope("not_found") }], {
+      apiVersion: "v2",
+      baseUrl: `https://${token}.gateway.test`,
+      token,
+    });
+
+    const error = (await caught(
+      server.client.tags.get(
+        "tag_1",
+        {},
+        { namespace: { type: token, id: token }, requestId: `req-${token}` },
+      ),
+    )) as ApiError;
+
+    for (const text of rendered(error)) {
+      expect(text).not.toContain(token);
+    }
+    expect(error.context.namespace).toEqual({ type: "[redacted]", id: "[redacted]" });
+    expect(error.context.requestId).toBe("req-[redacted]");
+    expect(error.context.origin).toBe("https://[redacted].gateway.test");
+  });
 });
 
 describe("the token scrub", () => {

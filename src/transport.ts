@@ -254,6 +254,10 @@ export class Transport {
     for (const [key, value] of Object.entries(args.query)) {
       query[key] = scrubText(value, token);
     }
+    // Every caller-supplied string is scrubbed, not just the path and query: a
+    // namespace part or request id can hold the token by mistake, and the
+    // context is serialized with the error.
+    const requestId = args.headers["X-Request-ID"];
     const context: RequestContext = Object.freeze({
       apiVersion: this.#apiVersion,
       method: args.method,
@@ -261,11 +265,14 @@ export class Transport {
       query: Object.freeze(query),
       namespace:
         namespaceType !== undefined && namespaceId !== undefined
-          ? Object.freeze({ type: namespaceType, id: namespaceId })
+          ? Object.freeze({
+              type: scrubText(namespaceType, token),
+              id: scrubText(namespaceId, token),
+            })
           : null,
       sdkVersion: VERSION,
-      origin: this.#origin,
-      requestId: args.headers["X-Request-ID"] ?? null,
+      origin: scrubText(this.#origin, token),
+      requestId: requestId === undefined ? null : scrubText(requestId, token),
     });
     return { context, idempotent: args.idempotent, reread: args.reread, token };
   }
