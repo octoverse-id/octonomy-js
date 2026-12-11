@@ -4,9 +4,10 @@ import { Octonomy } from "../src";
 import { OPERATIONS } from "../src/operations";
 import { fixture, header, jsonBody, makeClient, query, replay } from "./helpers";
 
-const tag = () => replay(fixture("v1/tags/get"));
-const tagPage = () => replay(fixture("v1/tags/list-empty"));
-const deleted = () => replay(fixture("v1/tags/delete"));
+const tag = () => replay(fixture("v2/tags/get"));
+const vocabulary = () => replay(fixture("v2/vocabularies/get"));
+const tagPage = () => replay(fixture("v2/tags/list-empty"));
+const deleted = () => replay(fixture("v2/tags/delete"));
 
 describe("apiVersion", () => {
   it("defaults to v2 and prefixes every path with /api/v2", async () => {
@@ -19,7 +20,7 @@ describe("apiVersion", () => {
   });
 
   it("pins v1 when asked", async () => {
-    const server = makeClient([tag()], { apiVersion: "v1" });
+    const server = makeClient([replay(fixture("v1/tags/get"))], { apiVersion: "v1" });
     expect(server.client.apiVersion).toBe("v1");
 
     await server.client.tags.get("tag_1");
@@ -121,7 +122,7 @@ describe("request options", () => {
 
 describe("params mapped to the wire", () => {
   it("sends includeGlobal and applicationId on a v2 read", async () => {
-    const server = makeClient([tagPage(), tag()], { apiVersion: "v2" });
+    const server = makeClient([tagPage(), vocabulary()], { apiVersion: "v2" });
 
     await server.client.tags.list({ includeGlobal: true, applicationId: "app" });
     await server.client.vocabularies.get("voc_1", { includeGlobal: false });
@@ -131,7 +132,9 @@ describe("params mapped to the wire", () => {
   });
 
   it("sends a delete's applicationId as a query parameter", async () => {
-    const server = makeClient([deleted(), deleted()], { apiVersion: "v2" });
+    const server = makeClient([deleted(), replay(fixture("v2/vocabularies/delete"))], {
+      apiVersion: "v2",
+    });
 
     await server.client.tags.delete(
       "tag_1",
@@ -147,7 +150,7 @@ describe("params mapped to the wire", () => {
   });
 
   it("sends the vocabulary list's query and slug as q and slug", async () => {
-    const server = makeClient([replay(fixture("v1/vocabularies/list"))]);
+    const server = makeClient([replay(fixture("v2/vocabularies/list"))]);
 
     await server.client.vocabularies.list({ query: "colour", slug: "colors", includeShared: true });
 
@@ -160,8 +163,8 @@ describe("params mapped to the wire", () => {
 
   it("sends an empty update as an empty JSON object and null as null", async () => {
     const server = makeClient([
-      replay(fixture("v1/tags/update")),
-      replay(fixture("v1/tags/update")),
+      replay(fixture("v2/tags/update-nothing")),
+      replay(fixture("v2/tags/update-clear")),
     ]);
 
     await server.client.tags.update("tag_1", {});
@@ -169,6 +172,36 @@ describe("params mapped to the wire", () => {
 
     expect(server.requests[0]?.body).toBe("{}");
     expect(jsonBody(server.requests[1]!)).toEqual({ description: null });
+  });
+
+  it("sends an update's applicationId as the scoping query parameter, not in the body", async () => {
+    const server = makeClient([
+      replay(fixture("v2/tags/update")),
+      replay(fixture("v2/vocabularies/update")),
+    ]);
+
+    await server.client.tags.update("tag_1", { applicationId: "app", name: "N" });
+    await server.client.vocabularies.update("voc_1", { applicationId: "app", name: "N" });
+
+    for (const request of server.requests) {
+      expect(query(request)).toEqual({ application_id: "app" });
+      expect(jsonBody(request)).toEqual({ name: "N" });
+    }
+  });
+
+  it("sends a create's applicationId in the body", async () => {
+    const server = makeClient([
+      replay(fixture("v2/tags/create")),
+      replay(fixture("v2/vocabularies/create")),
+    ]);
+
+    await server.client.tags.create({ applicationId: "app", name: "N", slug: "n", type: "t" });
+    await server.client.vocabularies.create({ applicationId: "app", name: "N", slug: "n" });
+
+    for (const request of server.requests) {
+      expect(query(request)).toEqual({});
+      expect(jsonBody(request).application_id).toBe("app");
+    }
   });
 });
 

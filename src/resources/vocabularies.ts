@@ -1,4 +1,4 @@
-import { boolOr, nullableRecord, nullableString, parseDate, stringOr } from "../internal";
+import type { Raw } from "../decode";
 import { body, type Caller, many, none, one, operation, query } from "../operation";
 import type { ListOptions, Page } from "../pagination";
 import type { RequestOptions } from "../request";
@@ -11,10 +11,19 @@ export interface Vocabulary {
   id: string;
   tenantId: string;
   applicationId: string | null;
+  /**
+   * The namespace the vocabulary belongs to (v2), such as `{ type: "merchant", id }`
+   * split into two fields; both are null for a global vocabulary and always null on
+   * a v1 client, whose server strips them.
+   */
+  namespaceType: string | null;
+  /** The namespace id; null when `namespaceType` is null. */
+  namespaceId: string | null;
   name: string;
   slug: string;
   description: string | null;
-  metadata: Record<string, unknown> | null;
+  /** Caller-defined JSON; always an object (`{}` when unset). */
+  metadata: Record<string, unknown>;
   isActive: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -26,17 +35,28 @@ export interface VocabularyCreateParams {
   slug: string;
   applicationId?: string | null;
   description?: string | null;
-  metadata?: Record<string, unknown> | null;
+  /** A JSON object; the server refuses null. */
+  metadata?: Record<string, unknown>;
   isActive?: boolean;
 }
 
-/** Body for updating a vocabulary. Only provided fields are sent. */
+/**
+ * Inputs for updating a vocabulary. Body fields are sent only when set, and `null`
+ * clears a nullable one. `applicationId` is not a body field: it is sent as the
+ * `application_id` query parameter and names the application the request is
+ * scoped to, as for `get()` and `delete()` (a token granted only some
+ * applications must name one). It cannot move the vocabulary: its application
+ * is fixed at creation, and the server answers a move with 409
+ * `scope_immutable`.
+ */
 export interface VocabularyUpdateParams {
   name?: string;
   slug?: string;
-  applicationId?: string | null;
+  /** The application the update is scoped to, sent as the `application_id` query parameter. */
+  applicationId?: string;
   description?: string | null;
-  metadata?: Record<string, unknown> | null;
+  /** A JSON object; the server refuses null. */
+  metadata?: Record<string, unknown>;
   isActive?: boolean;
 }
 
@@ -54,7 +74,7 @@ export interface VocabularyListParams extends ListOptions {
 
 /** Query inputs for reading one vocabulary. */
 export interface VocabularyGetParams {
-  /** Scopes the read to an application; a namespaced read needs it (v2). */
+  /** Scopes the read to an application; a token granted only some applications must name one. */
   applicationId?: string;
   /** v2 only: lets a namespaced read reach a global (tenant-shared) vocabulary. */
   includeGlobal?: boolean;
@@ -62,29 +82,31 @@ export interface VocabularyGetParams {
 
 /** Query inputs for deactivating a vocabulary. */
 export interface VocabularyDeleteParams {
-  /** Scopes the request to an application; a namespaced delete needs it (v2). */
+  /** Scopes the request to an application; a token granted only some applications must name one. */
   applicationId?: string;
 }
 
-function fromApi(raw: Record<string, unknown>): Vocabulary {
+function fromApi(raw: Raw): Vocabulary {
   return {
-    id: stringOr(raw.id),
-    tenantId: stringOr(raw.tenant_id),
-    applicationId: nullableString(raw.application_id),
-    name: stringOr(raw.name),
-    slug: stringOr(raw.slug),
-    description: nullableString(raw.description),
-    metadata: nullableRecord(raw.metadata),
-    isActive: boolOr(raw.is_active),
-    createdAt: parseDate(raw.created_at),
-    updatedAt: parseDate(raw.updated_at),
+    id: raw.string("id"),
+    tenantId: raw.string("tenant_id"),
+    applicationId: raw.nullableString("application_id"),
+    namespaceType: raw.namespace("namespace_type"),
+    namespaceId: raw.namespace("namespace_id"),
+    name: raw.string("name"),
+    slug: raw.string("slug"),
+    description: raw.nullableString("description"),
+    metadata: raw.object("metadata"),
+    isActive: raw.bool("is_active"),
+    createdAt: raw.date("created_at"),
+    updatedAt: raw.date("updated_at"),
   };
 }
 
-const WRITE_FIELDS = {
+// The body fields create and update share; each adds its own applicationId.
+const BODY_FIELDS = {
   name: body("name"),
   slug: body("slug"),
-  applicationId: body("application_id"),
   description: body("description"),
   metadata: body("metadata"),
   isActive: body("is_active"),
@@ -96,7 +118,7 @@ export const VOCABULARY_OPERATIONS = {
     name: "vocabularies.create",
     method: "POST",
     path: "vocabularies",
-    fields: WRITE_FIELDS,
+    fields: { ...BODY_FIELDS, applicationId: body("application_id") },
     paramsRequired: true,
     success: [201],
     idempotent: false,
@@ -138,7 +160,9 @@ export const VOCABULARY_OPERATIONS = {
     method: "PATCH",
     path: "vocabularies/{id}",
     segments: ["id"],
-    fields: WRITE_FIELDS,
+    // As for tags: the body application_id can only move the vocabulary, so
+    // the SDK sends the scoping query parameter (docs/spec-divergences.md).
+    fields: { ...BODY_FIELDS, applicationId: query("application_id") },
     paramsRequired: true,
     success: [200],
     idempotent: false,

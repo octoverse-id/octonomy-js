@@ -20,9 +20,10 @@ file and changing the types, the operation entries and the mapper.
 | `src/redact.ts` | The allowlists of platform error names and codes a transport error may copy from an underlying failure, and the token scrub every retained error string passes through; `@internal`. |
 | `src/errors.ts` | `OctonomyError` base (brand-checked `instanceof`); `ApiError` and its subclasses; `OctonomyConfigError`, `OctonomyUsageError`, `OctonomyTransportError`, `OctonomyMalformedResponseError`, `OctonomyWalkInterruptedError`; `RequestContext`; `isApiError`; `ErrorCode`. |
 | `src/error-table.ts` | The code table (class, Fix, retry policy, docs anchor per server code and SDK reason) and the builders that turn a failed request into its error; `docs/errors.md` is rendered from it; `@internal`. |
-| `src/pagination.ts` | `Page<T>`, `Pagination`, `ListOptions`, `parsePagination`. |
+| `src/pagination.ts` | `Page<T>`, `Pagination`, `ListOptions`, and `decodePagination`, the strict pagination decoder. |
+| `src/decode.ts` | `Raw`, the per-field readers every `fromApi` uses (`string`, `nullableString`, `omittableString`, `namespace`, `bool`, `count`, `object`, `date`, `openEnum`), each throwing a `DecodeFailure` that names the field's path; the RFC 3339 timestamp parser; `OpenEnum<T>`; `@internal`. |
 | `src/resources/*.ts` | One per resource: the model type, `*Params` input types, the `fromApi` mapper, the operation entries, and the `*Service` class. |
-| `src/internal.ts` | Defensive JSON readers (`stringOr`, `nullableString`, `parseDate`, …); `@internal`. |
+| `src/internal.ts` | `isRecord`, the plain-object check; `@internal`. |
 | `src/version.ts` | The `VERSION` constant (User-Agent + version-check). |
 
 ## Request lifecycle
@@ -53,7 +54,10 @@ file and changing the types, the operation entries and the mapper.
    otherwise; `none()` accepts only 204) and the envelope, and maps it: `one()` passes the object
    under `data` to `fromApi`, `many()` maps each `data` row and the `pagination` object into a
    `Page`, and `none()` returns nothing. A 2xx missing its envelope throws
-   `OctonomyMalformedResponseError` rather than producing a zero-valued model. On a non-2xx it throws
+   `OctonomyMalformedResponseError` rather than producing a zero-valued model. `fromApi` reads each
+   declared field through a `Raw` reader, so a missing or mistyped field throws the same error with
+   reason `decode` and the field's path (`data[1].usage_count`); fields it does not declare are
+   ignored. On a non-2xx it throws
    the `ApiError` subclass the code table in `src/error-table.ts` names. A request with no usable
    response becomes `OctonomyTransportError` with `reason` `network`, `timeout`, `aborted`,
    `redirect` or `fetch_threw`; it copies only an allowlisted error name and code from the failure
@@ -67,19 +71,23 @@ caller ─▶ service.method ─▶ Caller.call ─▶ Transport.one/many/none �
                                                    │
                                                    ├─ no response (network/timeout/abort), 3xx → throw OctonomyTransportError
                                                    ├─ 2xx, envelope ok → data → fromApi (→ Page for many)
-                                                   ├─ 2xx, no envelope, over 16 MiB, wrong status → throw OctonomyMalformedResponseError
+                                                   ├─ 2xx, no envelope, a field that fails to decode, over 16 MiB, wrong status → throw OctonomyMalformedResponseError
                                                    └─ !2xx → throw ApiError subclass (statusCode, code, details, requestId)
 ```
 
 ## Conventions that keep it faithful
 
-- **Contract reference:** `docs/openapi.yaml` is vendored from the server. Model fields mirror it. The
-  deliberate divergence is the response envelope: the generated spec shows a bare resource and a bare
-  array, but the server wraps a single resource in `{data}` (`octonomy/core/responses.py` upstream) and
-  a list in `{data, pagination}` (`octonomy/core/pagination.py`). The SDK follows the server; the
-  divergence is noted in `src/transport.ts`.
-- **Tests replay the real server:** success responses come from fixtures captured from a running
-  Octonomy (`test/fixtures/`), never from hand-written bodies. See `test/fixtures/README.md`.
+- **Contract reference:** `docs/openapi-v2.yaml` and `docs/openapi.yaml` are vendored byte for byte
+  from server `v3.2.2`. Model fields mirror them. Where the server differs from its generated spec
+  (the `{data}` and `{data, pagination}` envelopes, the bulk and health shapes, omitted null fields),
+  the SDK follows the server and `docs/spec-divergences.md` records the difference.
+  `test/spec-coverage.test.ts` checks every spec operation and input against `OPERATIONS`, that
+  table and a shrinking pending list, and checks `docs/api.md` against `OPERATIONS`.
+- **Tests replay the real server:** every 2xx reply comes from `test/corpus.ts`: a fixture captured
+  from a running Octonomy (`test/fixtures/`), a behavior vector, a fixture with one recorded change,
+  or a named malformed shape. The fake `fetch` refuses a hand-written 2xx. `test/vendored.json` pins
+  each vendored file by sha256, and `make verify-corpus` re-fetches them from upstream. See
+  `test/fixtures/README.md`.
 - **camelCase ↔ snake_case:** the public API is camelCase (idiomatic TS). Each operation entry's
   `fields` names every params key's wire name and whether it goes in the query or the body
   (`undefined` keys are skipped, booleans and numbers stringify in the query), and each resource's

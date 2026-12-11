@@ -1,7 +1,10 @@
 # API mapping
 
-How SDK methods map to Octonomy REST endpoints. The authoritative contract is the vendored
-[`openapi.yaml`](openapi.yaml) (v1); this page is the client-side view.
+How SDK methods map to Octonomy REST endpoints. The contract is the vendored
+[`openapi-v2.yaml`](openapi-v2.yaml) (v2) and [`openapi.yaml`](openapi.yaml) (v1), both from server
+`3.2.2`; where the live server differs from them, the SDK follows the server and
+[`spec-divergences.md`](spec-divergences.md) records the difference. This page is the client-side
+view; `test/spec-coverage.test.ts` checks it against the operation table.
 
 ## Base URL and headers
 
@@ -38,18 +41,23 @@ other query or body input; then `options?: RequestOptions` (`namespace`, `signal
 | `client.vocabularies.create(params, options?)` | POST | `/vocabularies` | body: `name`, `slug`, `applicationId`, `description`, `metadata`, `isActive` |
 | `client.vocabularies.get(id, params?, options?)` | GET | `/vocabularies/{id}` | query: `applicationId` → `application_id`, `includeGlobal` → `include_global` |
 | `client.vocabularies.list(params?, options?)` | GET | `/vocabularies` | query: `applicationId`, `includeShared`, `includeGlobal`, `isActive`, `query` → `q`, `slug`, `limit`, `offset` |
-| `client.vocabularies.update(id, params, options?)` | PATCH | `/vocabularies/{id}` | body: as create, all optional |
+| `client.vocabularies.update(id, params, options?)` | PATCH | `/vocabularies/{id}` | query: `applicationId`; body: `name`, `slug`, `description`, `metadata`, `isActive`, all optional |
 | `client.vocabularies.delete(id, params?, options?)` | DELETE | `/vocabularies/{id}` | query: `applicationId` → `application_id` |
 | `client.tags.create(params, options?)` | POST | `/tags` | body: `name`, `slug`, `type`, `applicationId`, `description`, `parentId`, `vocabularyId`, `metadata`, `isActive` |
 | `client.tags.get(id, params?, options?)` | GET | `/tags/{id}` | query: `applicationId`, `includeGlobal` |
 | `client.tags.list(params?, options?)` | GET | `/tags` | query: `applicationId`, `includeShared`, `includeGlobal`, `isActive`, `parentId`, `query` → `q`, `slug`, `type`, `vocabularyId`, `limit`, `offset` |
-| `client.tags.update(id, params, options?)` | PATCH | `/tags/{id}` | body: as create, all optional |
+| `client.tags.update(id, params, options?)` | PATCH | `/tags/{id}` | query: `applicationId`; body: `name`, `slug`, `type`, `description`, `parentId`, `vocabularyId`, `metadata`, `isActive`, all optional |
 | `client.tags.delete(id, params?, options?)` | DELETE | `/tags/{id}` | query: `applicationId` |
 
 Each camelCase key maps to its snake_case wire name (`applicationId` → `application_id`,
 `includeShared` → `include_shared`); `query` maps to `q`. Query booleans serialize to
 `"true"`/`"false"`; a `null` query value is not sent, while a `null` body value is sent as JSON `null`
-(clearing the field on update). `includeGlobal` is v2-only. A scoped call:
+(clearing the field on update). `includeGlobal` is v2-only.
+
+`applicationId` is a body field on `create()`, where it sets the new resource's application, and a
+query parameter everywhere else, where it scopes the call to that application. A token granted only
+some applications must name one; the server answers 400 `application_mismatch` otherwise. A resource's application cannot change (the server answers 409
+`scope_immutable`), so `update()` never sends it in the body. A scoped call:
 
 ```ts
 await client.tags.delete(tagId, { applicationId: "storefront" }, {
@@ -70,7 +78,8 @@ browser runtime without `allowBrowser: true`). Neither error shows the token or 
 ## Responses
 
 - **Single resource:** the model object (e.g. `Tag`) unwrapped from the server's `{data: {...}}`,
-  camelCase, timestamps as `Date`.
+  camelCase, timestamps as `Date`. On v2, `Tag` and `Vocabulary` carry `namespaceType` and
+  `namespaceId` (both null outside a namespace, and always null on v1).
 - **List:** `Page<T>` = `{ data: T[]; pagination: { limit, offset, count, next, previous } }`.
 - **Delete:** resolves to `void` (deactivation on the server).
 - **Errors:** `{ error: { code, message, details, request_id } }` → a typed `ApiError` subclass.
@@ -79,6 +88,12 @@ browser runtime without `allowBrowser: true`). Neither error shows the token or 
   of returning an empty model or page. It is not an `ApiError`: the server reported success, but the
   body breaks the contract, usually because `baseUrl` points somewhere other than the API or the
   server runs a release this SDK does not support.
+- **Strict decoding:** every field a model declares must arrive with its documented JSON type, or
+  the call rejects with `OctonomyMalformedResponseError` reason `decode`, naming the field's path
+  (`data[1].usage_count: expected a non-negative integer, got a string`). Timestamps must be RFC 3339
+  (microseconds are truncated to milliseconds). Fields the SDK does not declare are ignored, so a
+  newer server can add fields without breaking a client. `Tag.parentId` and `Tag.vocabularyId` read
+  as null when the server omits them, as it does for a null value.
 
 ## Error codes → classes
 

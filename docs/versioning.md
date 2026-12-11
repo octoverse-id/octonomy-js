@@ -9,7 +9,7 @@ source of truth for how a change maps to a version bump.
 | ------- | ----- | ------- |
 | **SDK version** | `package.json` `version` (canonical for npm) + git tag `vX.Y.Z` | SemVer for the SDK and CHANGELOG. |
 | **Runtime constant** | `src/version.ts` `VERSION` | Mirrors `package.json`; used in the default User-Agent. |
-| **Targeted server contract** | this document + the vendored `docs/openapi.yaml` | Which Octonomy REST contract the SDK is written against (currently **v1**, server `1.0.0`). |
+| **Targeted server contract** | this document + the vendored `docs/openapi-v2.yaml` and `docs/openapi.yaml` | Which Octonomy REST contract the SDK is written against (currently **v2**, with v1 for older servers; specs from server `3.2.2`). |
 
 The SDK versions **independently** of the Octonomy server. `make version-check` asserts
 `src/version.ts`, `package.json`, and the latest `CHANGELOG.md` heading all agree.
@@ -39,12 +39,42 @@ Backward-**incompatible** changes to the public API once the SDK is `1.0.0`.
 - Examples: removing/renaming an export, changing a method signature, changing a model's field types,
   changing the module/exports layout.
 
-## Relationship to the server's API version
+## Server support
 
-The Octonomy server keeps the `/api/v1` URL contract for its entire `1.x` line. As long as the SDK
-targets `/api/v1`, server minor/patch releases are additive and require at most a **minor** SDK bump to
-surface new fields or endpoints. A server **major** (`/api/v2`) would be tracked by a corresponding
-major SDK effort.
+| SDK `apiVersion` | URL | Server | Notes |
+| ---------------- | --- | ------ | ----- |
+| `"v2"` (default) | `/api/v2` | `2.0.0` or later | Namespaces (`RequestOptions.namespace`) and `includeGlobal`. |
+| `"v1"` | `/api/v1` | `1.x`, and later releases that still serve v1 | No namespaces: the SDK refuses them before sending. |
+
+**Verified against:** server `3.2.2` only (tag `v3.2.2`, image digest in `test/vendored.json`). The
+vendored specs come from that tag, and every success body in the tests replays a response captured
+from it. Other releases are expected to work within the table above but are not tested. Two
+differences matter for older servers: the tags list has a deterministic order only from `3.2.1`, so a
+multi-page walk of tags on an older server can repeat or miss tags; and through `3.2.1`,
+`/health/ready` could pass for up to a minute after the server lost its database.
+
+The sibling SDKs target the same surface: octonomy-php `2.x` and octonomy-go `2.x` call `/api/v2` by
+default and `/api/v1` for a server older than `2.0.0`, as this SDK does.
+
+## Server changes and the SDK version
+
+The server keeps each URL contract (`/api/v1`, `/api/v2`) stable across its releases, so a server
+minor or patch release is additive. Surfacing a new field, parameter or endpoint is a **minor** SDK
+bump. How the SDK reads a change it does not know yet:
+
+- **A new response field** is ignored until a release declares it. Decoding is strict only for the
+  fields a model declares (`docs/api.md`, "Strict decoding").
+- **A new value of an informational enum** (a scope type, an audit action, a health status) decodes
+  as a string: those fields are typed `OpenEnum<T>`, which keeps the known values for editor hints
+  and admits any other string.
+- **A new tag-resolution `matched_type`** is a breaking server change. The SDK narrows the resolved
+  model on that discriminant, so an unknown value fails to decode rather than reaching code that
+  assumes one of the known shapes.
+- **A removed or retyped field** is a breaking server change: the call rejects with
+  `OctonomyMalformedResponseError` reason `decode`, naming the field.
+
+When targeting a new server release, re-vendor the specs and fixtures (`AGENTS.md`, "Local
+Development"), update the table above, and review `docs/spec-divergences.md`.
 
 ## Where this shows up
 

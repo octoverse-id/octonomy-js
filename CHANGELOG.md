@@ -78,8 +78,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   wrapper, reported with `trace` (at most five stack frames, without the message).
 - `isApiError(error, code)`, which narrows `error.code` to that code.
 - `instanceof` checks a brand, so it holds across the ESM and CommonJS builds loaded in one process.
+- `namespaceType` and `namespaceId` on `Tag` and `Vocabulary`: the namespace a resource belongs to on
+  v2, both null for a resource outside a namespace and always null on v1.
+  ([#60](https://github.com/octoverse-id/octonomy-js/issues/60))
+- `OctonomyMalformedResponseError.reason` `decode`, for a 2xx whose model fails to decode (below).
+- `docs/spec-divergences.md`, recording where the server 3.2.2 differs from its generated specs,
+  and the vendored v2 spec `docs/openapi-v2.yaml` beside v1's, both byte-identical to server `v3.2.2`.
 
 ### Changed
+- **Breaking:** responses are decoded strictly. A 2xx whose model lacks a declared field or carries
+  it with the wrong JSON type rejects with `OctonomyMalformedResponseError` reason `decode`, naming the
+  field's path (`data[1].usage_count: expected a non-negative integer, got a string`); 0.1.0 filled
+  in `""`, `0`, `false` or 1970-01-01. Timestamps must be RFC 3339 (microseconds are truncated to
+  milliseconds), and pagination's `limit`, `offset` and `count` must be non-negative integers.
+  Fields the SDK does not declare are still ignored. A write that fails to decode reports
+  `sideEffects` `complete`. ([#60](https://github.com/octoverse-id/octonomy-js/issues/60))
+- **Breaking:** `Tag.metadata`, `Vocabulary.metadata` and the `metadata` params are
+  `Record<string, unknown>`, no longer `| null`: the server always sends an object and refuses
+  `null`.
+- **Breaking:** `tags.update()` and `vocabularies.update()` send `applicationId` as the
+  `application_id` query parameter, which scopes the lookup as it does for `get()` and `delete()`. It
+  used to go in the PATCH body, where any value other than the resource's own is answered with 409
+  `scope_immutable`. `applicationId: null` on `update()` no longer compiles.
 - **Breaking:** a list method that receives a 2xx without a well-formed `{data, pagination}` envelope
   now throws `OctonomyMalformedResponseError`. It used to resolve to an empty `Page`.
 - **Breaking:** the client targets `/api/v2` by default. Set `apiVersion: "v1"` for a server older

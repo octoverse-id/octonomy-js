@@ -104,3 +104,48 @@ The constructor now throws `OctonomyConfigError` for an unknown config key, a `t
 credentials, a query string or a fragment, and construction where a browser `document` exists (set
 `allowBrowser: true` in tests that run under jsdom or happy-dom). The error has `reason` and `fix`
 fields.
+
+## `update()` sends `applicationId` as the scope, not a new value
+
+In 0.1.0, `update()` sent `applicationId` in the PATCH body, which asks the server to move the
+resource to another application. The server never allows that: a different value answers 409
+`scope_immutable`. In 1.0.0, `update()` sends `applicationId` as the `application_id` query parameter,
+which scopes the lookup as it does for `get()` and `delete()` (a token granted only some
+applications must name one):
+
+```ts
+// 1.0.0: update a tag that belongs to the "storefront" application in a merchant namespace
+await client.tags.update(tagId, { applicationId: "storefront", name: "Sale" }, {
+  namespace: { type: "merchant", id: "store-42" },
+});
+```
+
+`applicationId: null` no longer compiles on `update()`. To move a resource to another application,
+create it there and deactivate the old one.
+
+## `metadata` is always an object
+
+`Tag.metadata` and `Vocabulary.metadata` are `Record<string, unknown>`, never `null`: the server
+always sends an object. The `metadata` params no longer accept `null`, which the server refuses; send
+`{}` to clear it.
+
+```ts
+// 0.1.0
+const color = tag.metadata?.color;
+
+// 1.0.0
+const color = tag.metadata.color;
+```
+
+## Responses are decoded strictly
+
+0.1.0 filled a missing or mistyped field with a default (`""`, `0`, `false`, or 1970-01-01 for a
+date). 1.0.0 rejects the call with `OctonomyMalformedResponseError` reason `decode`, naming the field's
+path (`[decode] GET /api/v2/tags/…: HTTP 200: data.usage_count: expected a non-negative integer, got
+a string. …`).
+A conforming server never triggers it; a proxy, a mock server or an unsupported server release can.
+For a write, the error's `sideEffects` is `complete`: the write was applied, and its message names the
+read that shows the result. Fields the SDK does not know are still ignored.
+
+If your tests mock the server, give the mocks every field a real response has: the fixtures in
+`test/fixtures/` show the full shapes.
