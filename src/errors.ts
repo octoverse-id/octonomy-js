@@ -34,13 +34,42 @@ export class OctonomyConfigError extends OctonomyError {
 }
 
 /**
- * Thrown when the SDK never received a usable HTTP response (connection error,
- * timeout, abort). Inspect `cause` for the underlying error.
+ * Why a request produced no usable HTTP response: the connection failed
+ * (`network`), the client's `timeout` elapsed (`timeout`), or the caller's
+ * `signal` aborted (`aborted`).
+ */
+export type TransportErrorReason = "network" | "timeout" | "aborted";
+
+/** The fields of OctonomyTransportError. */
+export interface TransportErrorFields {
+  reason: TransportErrorReason;
+  causeCode: string | null;
+}
+
+/**
+ * Thrown when the SDK never received a usable HTTP response: the connection
+ * failed, the client's `timeout` elapsed, or the caller's `signal` aborted.
+ * Branch on `reason`.
+ *
+ * The underlying error is never attached as `cause`, because it can hold the
+ * request and its `Authorization` header. Only a recognized platform error code
+ * survives, as `causeCode`.
  */
 export class OctonomyTransportError extends OctonomyError {
-  constructor(message: string, options?: ErrorOptions) {
-    super(message, options);
+  /** What went wrong: `network`, `timeout` or `aborted`. */
+  readonly reason: TransportErrorReason;
+  /**
+   * For a `network` failure, the platform error code found on the underlying
+   * error or its causes (e.g. `ECONNREFUSED`, `ENOTFOUND`, `CERT_HAS_EXPIRED`),
+   * `"other"` for a code the SDK does not recognize, or null when there was none.
+   */
+  readonly causeCode: string | null;
+
+  constructor(message: string, fields: TransportErrorFields) {
+    super(message);
     this.name = "OctonomyTransportError";
+    this.reason = fields.reason;
+    this.causeCode = fields.causeCode;
   }
 }
 

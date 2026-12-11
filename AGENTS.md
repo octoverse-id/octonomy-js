@@ -2,7 +2,8 @@
 
 `octonomy-js` (npm: `@octoverse-id/octonomy`) is the official TypeScript client SDK for
 [Octonomy](https://github.com/octoverse-id/octonomy), a multi-tenant, multi-application tag management /
-taxonomy service. The SDK is a hand-written, axios-based client for the stable REST **v1** API
+taxonomy service. The SDK is a hand-written client with no runtime dependencies, built on the platform `fetch`, for
+the stable REST **v1** API
 (`/api/v1`), published as dual ESM + CJS.
 
 ## Product Rules
@@ -31,6 +32,10 @@ stays a faithful, ergonomic client.
   `many()` (lists, `{data, pagination}` → `Page<T>`) or `none()` (204). None of them returns a raw
   body; a 2xx missing its envelope throws `OctonomyMalformedResponseError`. Never add a method that
   hands a service the raw body.
+- Every request goes through `Transport`, which owns the timeout (default 30 s, covering the body),
+  the caller's `signal` and the redaction rule: an `OctonomyTransportError` never chains the
+  underlying error, which can hold the `Authorization` header, and copies only an allowlisted error
+  name and code (`src/redact.ts`). Listeners and timers are released in `finally`.
 - Non-2xx responses reject with a typed error extending `ApiError` (`NotFoundError`, `ConflictError`,
   `ValidationError`, `AuthenticationError`, `ForbiddenError`); callers use `instanceof` or `isApiError`.
   The SDK never returns error codes.
@@ -44,7 +49,9 @@ stays a faithful, ergonomic client.
 - `strict` TypeScript with `noUncheckedIndexedAccess`; **no `any`** (Biome enforces). Prefer `unknown`
   + narrowing (see `src/internal.ts`).
 - Named exports only; the public surface is re-exported from `src/index.ts`.
-- **axios** is the only runtime dependency. Dev tools (typescript, tsup, vitest, @biomejs/biome) are
+- There are **no runtime dependencies**: the transport uses the platform `fetch` (Node ≥22), and a
+  caller can inject another through `OctonomyConfig.fetch` (typed by the structural `FetchLike`). Add
+  a runtime dependency only after review. Dev tools (typescript, tsup, vitest, @biomejs/biome) are
   devDependencies.
 - Keep the tree Biome-clean (lint + format) and type-clean (`tsc --noEmit`).
 - The library throws typed errors; it never logs or calls `process.exit`.
@@ -52,12 +59,15 @@ stays a faithful, ergonomic client.
 
 ## Testing Expectations
 
-- Vitest with a mock axios adapter (see `test/helpers.ts` → `makeClient`). Assert the request method,
+- Vitest with a fake `fetch` (see `test/helpers.ts` → `makeClient` / `fakeFetch`), which answers from a
+  queue and fails on any request beyond it. Assert the request method,
   path, auth headers (`Authorization`, `X-Tenant-ID`), query params, and JSON body; assert the decoded
   model / `Page` on the response side.
 - Success responses replay fixtures captured from a real server (`test/fixtures/`, via `fixture()` +
   `replay()`); never hand-write a success body. Only shapes a conforming server cannot produce, such
   as a missing envelope, are synthetic. See `test/fixtures/README.md`.
+- Test platform behavior (sockets, a body that stalls, a closed port) against a local
+  `http.createServer` on `127.0.0.1:0`, and timeouts with Vitest fake timers.
 - Cover success paths, the `{data, pagination}` list envelope + camelCase mapping, and error→class
   mapping (404 → `NotFoundError`, 409 → `ConflictError`, 400 → `ValidationError`).
 

@@ -9,7 +9,7 @@ npm ci --ignore-scripts   # or: make install
 npm test
 ```
 
-Requires Node 20+. axios is the only runtime dependency; dev tools (TypeScript, tsup, Vitest, Biome)
+Requires Node 22+. There are no runtime dependencies; dev tools (TypeScript, tsup, Vitest, Biome)
 install with `npm ci --ignore-scripts`.
 
 Install with `--ignore-scripts`, as CI does: no dependency's `preinstall`, `install` or `postinstall`
@@ -33,7 +33,8 @@ npm run check       # lint + typecheck + test (fast pre-push gate)
 
 ## Testing approach
 
-Tests use a mock axios adapter (via `test/helpers.ts` → `makeClient`) so no network is involved:
+Tests use a fake `fetch` (via `test/helpers.ts` → `makeClient`) so no network is involved. It answers
+from a queue of canned responses and fails on any request beyond it:
 
 - **Request side:** method, full URL, `Authorization` and `X-Tenant-ID` headers, query params, and
   JSON body — read back through `lastRequest`, `query`, `jsonBody`, `header`.
@@ -42,6 +43,10 @@ Tests use a mock axios adapter (via `test/helpers.ts` → `makeClient`) so no ne
 - **Captured fixtures:** success responses are replayed from `test/fixtures/` (real server captures)
   with `fixture()` + `replay()`, and `expectCapturedRequest()` checks the SDK sent the captured request.
   Never hand-write a success body; see `test/fixtures/README.md`.
+
+Transport behavior that depends on the platform `fetch` (a closed port, a body the server stops
+sending, a DELETE with a JSON body) is tested against a local `http.createServer` on `127.0.0.1:0`,
+and timeouts with Vitest fake timers (`test/fetch-transport.test.ts`).
 
 Tests live in `test/*.test.ts` and run under Vitest.
 

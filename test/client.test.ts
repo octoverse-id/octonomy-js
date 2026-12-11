@@ -48,8 +48,8 @@ describe("request headers", () => {
 
     const request = server.requests[0];
     if (!request) throw new Error("no request");
-    expect(`${request.baseURL}/${request.url}`).toBe("https://octonomy.test/api/v1/tags/tag_1");
-    expect((request.method ?? "").toUpperCase()).toBe("GET");
+    expect(request.url).toBe("https://octonomy.test/api/v1/tags/tag_1");
+    expect(request.method).toBe("GET");
     expect(header(request, "Authorization")).toBe("Bearer test-token");
     expect(header(request, "X-Tenant-ID")).toBe("tenant-1");
     expect(header(request, "Accept")).toBe("application/json");
