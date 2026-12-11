@@ -239,7 +239,34 @@ These cannot be automated. Record each one's date and result here when it is don
    - Record the measured check that the incident commits net to zero against pre-incident
      `2cdefce`, and that `main`'s build entry points (`package.json`, the lockfile, `Makefile`,
      `.github/`, `scripts/`) match it.
-   - *Status: not yet recorded.*
+   - *Status: recorded 2026-12-11.* The GitHub checks used the API with the `admin:org` and
+     `admin:org_hook` scopes.
+     - npm: the owner is the `@octoverse-id` org's only member, and no npm access token exists.
+     - Access: the owner confirmed that the compromised account's GitHub and npm access is revoked
+       and its secrets rotated. It was removed from the GitHub org on 2026-11-13. The org's only
+       member and owner is `yokz`, with no outside collaborators and no pending invitations, and
+       every member has 2FA.
+     - Persistence:
+       - The org has no webhooks, Actions secrets or variables, Dependabot secrets or self-hosted
+         runners. Org rulesets need GitHub Team, so none can exist.
+       - None of the org's 13 repositories has a deploy key, an Actions secret or variable, a
+         self-hosted runner or a direct collaborator.
+       - The only repository webhooks are the Packagist hooks on octonomy-php and octoreview-php.
+         The only environment is `npm` on octoreview-js.
+       - The installed GitHub Apps are `chatgpt-codex-connector` (since 2025-08-30) and the
+         owner's `octonomy-app` (2026-12-03).
+       - The owner recognizes every authorized OAuth app.
+     - Caches: both caches from the incident window were deleted on 2026-11-13. Every cache present
+       today was created on 2026-12-07 or later.
+     - Sibling repositories: octonomy-go's and octonomy-php's `main` still allow a direct push, so
+       each vendored source commit was reviewed instead.
+       - The activity logs of octonomy, octonomy-go and octonomy-php show that the compromised
+         account never pushed to `main`. It only pushed `wfx-docs` and `chore/*` branches, which are
+         deleted, and their PRs are closed.
+       - No commit behind a source commit in `test/vendored.json` is by that account.
+       - octonomy-go's `676486c` (2026-10-14) predates the incident.
+     - Net zero: `git diff 2cdefce 0de3203` is empty, and so is the same diff limited to
+       `package.json`, the lockfile, `Makefile`, `.github/` and `scripts/`.
 2. **Placeholder `0.0.0`.**
    - `npm login` as the owner (2FA).
    - Publish `@octoverse-id/octonomy@0.0.0`, holding only:
