@@ -12,6 +12,17 @@ These mirror server semantics the client must respect — business rules live on
 stays a faithful, ergonomic client.
 
 - The SDK adds ergonomics, not behavior. Do not encode server-side validation or invariants here.
+  The one named exception is the pre-send refusals in `src/guards.ts`, each of which stops a request
+  that would silently differ from the call: a namespace or `includeGlobal` on a v1 client (a server
+  older than 2.0.0 ignores namespace headers, so a namespaced write would land tenant-wide); a
+  malformed namespace part or an unsafe header value (`fetch` strips padding and cannot encode
+  non-Latin-1, so the value sent would differ, or `fetch` would fail with an untyped error); an empty,
+  `.` or `..` path segment (the URL parser collapses dot segments, sending credentials to another
+  endpoint); a surplus positional argument or an undeclared params or options key (a misplaced
+  `namespace` would send an unscoped request); a `baseUrl` with userinfo, a query or a fragment; a
+  browser runtime (the bearer token would ship to end users). They throw `OctonomyUsageError` or
+  `OctonomyConfigError` before any I/O and never echo the token or URL userinfo. Add a refusal only
+  with a named harm of this kind.
 - Every request is tenant-scoped via the `X-Tenant-ID` header; `tenantId` is required config.
 - `applicationId` is optional on tags and vocabularies (`null` = shared across the tenant) and is
   required for assignments.
@@ -26,8 +37,14 @@ stays a faithful, ergonomic client.
 ## API Client Rules
 
 - One file per resource service (`src/resources/<name>.ts`), reached from a property on `Octonomy`.
-- Methods take required inputs first and an optional `options?: RequestOptions` last; all return
-  `Promise`.
+- Every method follows one signature rule: path segments positional, in path order; every other
+  query or body input in one params object; `options?: RequestOptions` always last; a params slot
+  only when the operation has query or body inputs. All return `Promise`.
+- Every method is one entry in its service's operation table (`TAG_OPERATIONS`, …, aggregated in
+  `src/operations.ts`), built with `operation()` from `src/operation.ts`, and delegates to
+  `Caller.call()`, which runs every pre-send check from the entry alone. Each params key is declared
+  in the entry's `fields` with its wire name and location (`query("application_id")`,
+  `body("parent_id")`); the `Fields<P>` type fails to compile when a key is missing.
 - Services read a 2xx only through `Transport.one()` (single resource, unwraps `{data: {...}}`),
   `many()` (lists, `{data, pagination}` → `Page<T>`) or `none()` (204). None of them returns a raw
   body; a 2xx missing its envelope throws `OctonomyMalformedResponseError`. Never add a method that
@@ -39,9 +56,9 @@ stays a faithful, ergonomic client.
 - Non-2xx responses reject with a typed error extending `ApiError` (`NotFoundError`, `ConflictError`,
   `ValidationError`, `AuthenticationError`, `ForbiddenError`); callers use `instanceof` or `isApiError`.
   The SDK never returns error codes.
-- Public types are **camelCase**; per-resource `fromApi`/`*ToApi`/`listToQuery` mappers translate
-  to/from the API's snake_case wire format. Input mappers omit `undefined` keys so PATCH sends only
-  what's set. Response timestamps are parsed to `Date`.
+- Public types are **camelCase**. Inputs reach the snake_case wire format through the operation
+  entry's `fields`, which skip `undefined` keys so PATCH sends only what's set; each resource's
+  `fromApi` maps responses back. Response timestamps are parsed to `Date`.
 - No new public export without a doc comment and tests.
 
 ## TypeScript Conventions

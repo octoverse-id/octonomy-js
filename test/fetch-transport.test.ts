@@ -86,7 +86,7 @@ describe("the FetchLike type", () => {
     try {
       const client = new Octonomy(base);
       await client.tags.get("tag_1");
-      expect(fake.requests[0]?.url).toBe("https://octonomy.test/api/v1/tags/tag_1");
+      expect(fake.requests[0]?.url).toBe("https://octonomy.test/api/v2/tags/tag_1");
     } finally {
       vi.unstubAllGlobals();
     }
@@ -147,7 +147,7 @@ describe("timeout", () => {
     expect(error).toBeInstanceOf(OctonomyTransportError);
     expect(error.reason).toBe("timeout");
     expect(error.causeCode).toBeNull();
-    expect(error.message).toContain("GET /api/v1/tags/tag_1 timed out after 30000 ms");
+    expect(error.message).toContain("GET /api/v2/tags/tag_1 timed out after 30000 ms");
   });
 
   it("uses the configured timeout", async () => {
@@ -161,14 +161,14 @@ describe("timeout", () => {
 
     const error = (await call.result) as OctonomyTransportError;
     expect(error.reason).toBe("timeout");
-    expect(error.message).toContain("GET /api/v1/tags timed out after 250 ms");
+    expect(error.message).toContain("GET /api/v2/tags timed out after 250 ms");
   });
 
   it("is disabled by 0", async () => {
     vi.useFakeTimers();
     const caller = new AbortController();
     const client = new Octonomy({ ...base, timeout: 0, fetch: hangingFetch().fetch });
-    const call = outcome(client.tags.get("tag_1", { signal: caller.signal }));
+    const call = outcome(client.tags.get("tag_1", {}, { signal: caller.signal }));
 
     expect(vi.getTimerCount()).toBe(0);
     await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000);
@@ -206,17 +206,19 @@ describe("caller signal", () => {
     const fake = fakeFetch([replay(fixture("v1/tags/get"))]);
     const client = new Octonomy({ ...base, fetch: fake.fetch });
 
-    const error = await transportError(client.tags.get("tag_1", { signal: AbortSignal.abort() }));
+    const error = await transportError(
+      client.tags.get("tag_1", {}, { signal: AbortSignal.abort() }),
+    );
 
     expect(error.reason).toBe("aborted");
-    expect(error.message).toContain("GET /api/v1/tags/tag_1 was aborted");
+    expect(error.message).toContain("GET /api/v2/tags/tag_1 was aborted");
     expect(fake.requests).toHaveLength(0);
   });
 
   it("aborts a request in flight, before the timeout", async () => {
     const caller = new AbortController();
     const client = new Octonomy({ ...base, fetch: hangingFetch().fetch });
-    const call = client.tags.get("tag_1", { signal: caller.signal });
+    const call = client.tags.get("tag_1", {}, { signal: caller.signal });
 
     caller.abort();
 
@@ -232,7 +234,7 @@ describe("caller signal", () => {
     const client = new Octonomy({ ...base, fetch: fake.fetch });
 
     for (let i = 0; i < 3; i++) {
-      await client.tags.get("tag_1", { signal: caller.signal });
+      await client.tags.get("tag_1", {}, { signal: caller.signal });
     }
 
     expect(add).toHaveBeenCalledTimes(3);
@@ -245,7 +247,7 @@ describe("caller signal", () => {
     const remove = vi.spyOn(caller.signal, "removeEventListener");
     const client = new Octonomy({ ...base, fetch: slowBodyFetch() });
 
-    const first = client.tags.get("tag_1", { signal: caller.signal });
+    const first = client.tags.get("tag_1", {}, { signal: caller.signal });
     const second = client.tags.list(undefined, { signal: caller.signal });
     await new Promise((resolve) => setTimeout(resolve, 10));
     caller.abort();
@@ -281,7 +283,7 @@ describe("transport-error redaction", () => {
     expect(error.reason).toBe("network");
     expect(error.causeCode).toBe("ECONNRESET");
     expect(error.cause).toBeUndefined();
-    expect(error.message).toContain("GET /api/v1/tags/tag_1 failed before a response arrived");
+    expect(error.message).toContain("GET /api/v2/tags/tag_1 failed before a response arrived");
     expect(error.message).toContain("(TypeError, ECONNRESET)");
     for (const text of rendered(error)) {
       expect(text).not.toContain(token);
@@ -387,21 +389,31 @@ describe("over a real socket", () => {
       response.writeHead(204).end();
     });
     try {
-      const transport = new Transport({ ...base, baseUrl: server.baseUrl, timeout: 5000 });
+      const transport = new Transport({
+        ...base,
+        baseUrl: server.baseUrl,
+        apiVersion: "v2",
+        timeout: 5000,
+      });
       await transport.none({
+        operation: "assignments.remove",
         method: "DELETE",
         path: "tag-assignments",
-        body: {
+        label: "DELETE /api/v2/tag-assignments",
+        query: {},
+        body: JSON.stringify({
           tag_id: "tag_1",
           application_id: "app",
           resource_type: "product",
           resource_id: "p1",
-        },
+        }),
+        headers: {},
+        signal: undefined,
       });
 
       const [request] = server.seen;
       expect(request?.method).toBe("DELETE");
-      expect(request?.url).toBe("/api/v1/tag-assignments");
+      expect(request?.url).toBe("/api/v2/tag-assignments");
       expect(request?.headers["content-type"]).toBe("application/json");
       expect(JSON.parse(request?.body ?? "")).toEqual({
         tag_id: "tag_1",
@@ -426,7 +438,7 @@ describe("over a real socket", () => {
 
       const [request] = server.seen;
       const url = new URL(request?.url ?? "", server.baseUrl);
-      expect(url.pathname).toBe("/api/v1/tags");
+      expect(url.pathname).toBe("/api/v2/tags");
       expect(Object.fromEntries(url.searchParams)).toEqual({
         q: "red & blue/50% ünïcode",
         slug: "a+b",

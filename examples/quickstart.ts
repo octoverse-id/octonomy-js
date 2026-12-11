@@ -2,6 +2,9 @@
  * Quickstart for the Octonomy TypeScript SDK: configure a client, create a
  * vocabulary and a tag, list tags, and handle a typed error.
  *
+ * The client targets the v2 API (a server ≥2.0.0); add `apiVersion: "v1"`
+ * to the config for an older server.
+ *
  * Run it against a local Octonomy instance:
  *
  *   OCTONOMY_BASE_URL=http://localhost:8000 \

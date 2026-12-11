@@ -65,7 +65,7 @@ describe("request headers", () => {
 
   it("lets a per-call actor override the config", async () => {
     const server = makeClient([tagFound()], { actorId: "svc-config" });
-    await server.client.tags.get("tag_1", { actorId: "svc-call" });
+    await server.client.tags.get("tag_1", {}, { actorId: "svc-call" });
     expect(header(server.requests[0]!, "X-Actor-ID")).toBe("svc-call");
   });
 });

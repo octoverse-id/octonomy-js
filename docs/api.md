@@ -1,17 +1,20 @@
 # API mapping
 
-How SDK methods map to Octonomy REST **v1** endpoints. The authoritative contract is the vendored
-[`openapi.yaml`](openapi.yaml); this page is the client-side view.
+How SDK methods map to Octonomy REST endpoints. The authoritative contract is the vendored
+[`openapi.yaml`](openapi.yaml) (v1); this page is the client-side view.
 
 ## Base URL and headers
 
-The client targets `baseUrl + /api/v1`. Every request carries:
+The client targets `baseUrl + /api/v2` by default, or `baseUrl + /api/v1` with `apiVersion: "v1"` (for
+a server older than 2.0.0). Every request carries:
 
 | Header | Source | Required |
 | ------ | ------ | -------- |
 | `Authorization: Bearer <token>` | `token` | yes |
 | `X-Tenant-ID` | `tenantId` | yes |
 | `X-Actor-ID` | `actorId` or per-call `{ actorId }` | no |
+| `X-Namespace-Type`, `X-Namespace-ID` | per-call `{ namespace: { type, id } }` (v2 only) | no |
+| `X-Request-ID` | per-call `{ requestId }` | no |
 | `Accept: application/json` | always | — |
 | `Content-Type: application/json` | requests with a body | — |
 | `User-Agent` | `userAgent` (default `octonomy-js/<version>`) | — |
@@ -21,27 +24,48 @@ The client targets `baseUrl + /api/v1`. Every request carries:
 Service tokens carry scopes enforced by the server: `tags:read`, `tags:write`, `audit:read`. Read
 methods need `tags:read`; mutating methods need `tags:write`.
 
+## Signature rule
+
+Every method takes its path ids positionally, in path order; then one params object holding every
+other query or body input; then `options?: RequestOptions` (`namespace`, `signal`, `actorId`,
+`requestId`) last. A method has a params slot only when its endpoint has query or body inputs.
+`null` and `undefined` in a slot both mean "none".
+
 ## Implemented
 
-| SDK method | HTTP | Path |
-| ---------- | ---- | ---- |
-| `client.vocabularies.create()` | POST | `/vocabularies` |
-| `client.vocabularies.get()` | GET | `/vocabularies/{id}` |
-| `client.vocabularies.list()` | GET | `/vocabularies` |
-| `client.vocabularies.update()` | PATCH | `/vocabularies/{id}` |
-| `client.vocabularies.delete()` | DELETE | `/vocabularies/{id}` |
-| `client.tags.create()` | POST | `/tags` |
-| `client.tags.get()` | GET | `/tags/{id}` |
-| `client.tags.list()` | GET | `/tags` |
-| `client.tags.update()` | PATCH | `/tags/{id}` |
-| `client.tags.delete()` | DELETE | `/tags/{id}` |
+| SDK method | HTTP | Path | Params (camelCase → wire) |
+| ---------- | ---- | ---- | ------------------------- |
+| `client.vocabularies.create(params, options?)` | POST | `/vocabularies` | body: `name`, `slug`, `applicationId`, `description`, `metadata`, `isActive` |
+| `client.vocabularies.get(id, params?, options?)` | GET | `/vocabularies/{id}` | query: `applicationId` → `application_id`, `includeGlobal` → `include_global` |
+| `client.vocabularies.list(params?, options?)` | GET | `/vocabularies` | query: `applicationId`, `includeShared`, `includeGlobal`, `isActive`, `query` → `q`, `slug`, `limit`, `offset` |
+| `client.vocabularies.update(id, params, options?)` | PATCH | `/vocabularies/{id}` | body: as create, all optional |
+| `client.vocabularies.delete(id, params?, options?)` | DELETE | `/vocabularies/{id}` | query: `applicationId` → `application_id` |
+| `client.tags.create(params, options?)` | POST | `/tags` | body: `name`, `slug`, `type`, `applicationId`, `description`, `parentId`, `vocabularyId`, `metadata`, `isActive` |
+| `client.tags.get(id, params?, options?)` | GET | `/tags/{id}` | query: `applicationId`, `includeGlobal` |
+| `client.tags.list(params?, options?)` | GET | `/tags` | query: `applicationId`, `includeShared`, `includeGlobal`, `isActive`, `parentId`, `query` → `q`, `slug`, `type`, `vocabularyId`, `limit`, `offset` |
+| `client.tags.update(id, params, options?)` | PATCH | `/tags/{id}` | body: as create, all optional |
+| `client.tags.delete(id, params?, options?)` | DELETE | `/tags/{id}` | query: `applicationId` |
 
-### List parameters (camelCase → wire)
+Each camelCase key maps to its snake_case wire name (`applicationId` → `application_id`,
+`includeShared` → `include_shared`); `query` maps to `q`. Query booleans serialize to
+`"true"`/`"false"`; a `null` query value is not sent, while a `null` body value is sent as JSON `null`
+(clearing the field on update). `includeGlobal` is v2-only. A scoped call:
 
-`TagListParams` exposes the full server filter set: `applicationId`, `includeShared`, `isActive`,
-`parentId`, `query` (→ `q`), `slug`, `type`, `vocabularyId`, plus `limit`/`offset`.
-`VocabularyListParams` exposes `applicationId`, `includeShared`, `isActive`, and paging. Boolean params
-serialize to `"true"`/`"false"`.
+```ts
+await client.tags.delete(tagId, { applicationId: "storefront" }, {
+  namespace: { type: "merchant", id: "store-42" },
+});
+```
+
+## Refusals
+
+A call the SDK can tell is wrong rejects with `OctonomyUsageError` before any I/O. Its `reason` is one
+of `namespace_on_v1`, `include_global_on_v1`, `invalid_namespace`, `invalid_header_value`,
+`invalid_path_segment`, `missing_argument`, `surplus_argument`, `invalid_slot`, `unknown_key`,
+`request_option_in_params`, `invalid_param_value` or `unserializable_body`, and its `fix` says what to
+change. The constructor throws `OctonomyConfigError` for a bad config (an unknown key such as the
+retired `adapter`, an unsafe header value, a `baseUrl` with credentials, a query or a fragment, a
+browser runtime without `allowBrowser: true`). Neither error shows the token or URL credentials.
 
 ## Responses
 

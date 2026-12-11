@@ -6,25 +6,15 @@ import {
 } from "./errors";
 import type { FetchLike, FetchLikeBody, FetchLikeInit, FetchLikeResponse } from "./fetch";
 import { isRecord } from "./internal";
+import type { ApiVersion, HttpMethod } from "./operation";
 import { type Page, parsePagination } from "./pagination";
 import { causeCodeOf, causeNameOf } from "./redact";
 import { VERSION } from "./version";
 
-/** Per-call request options. */
-export interface RequestOptions {
-  /** Overrides the configured actor id for one call (sent as X-Actor-ID). */
-  actorId?: string;
-  /**
-   * Aborts the request when the signal fires; the call rejects with
-   * `OctonomyTransportError` reason `aborted`. Pass one for a deadline shorter
-   * than the client's `timeout`.
-   */
-  signal?: AbortSignal;
-}
-
 /** Configuration the Transport needs; built by the Client from OctonomyConfig. */
 export interface TransportConfig {
   baseUrl: string;
+  apiVersion: ApiVersion;
   token: string;
   tenantId: string;
   actorId?: string;
@@ -34,12 +24,24 @@ export interface TransportConfig {
   fetch?: FetchLike;
 }
 
-interface RequestArgs {
-  method: string;
+/**
+ * A request an operation has checked and built (see `Caller.prepare`): the
+ * path is encoded, the query mapped, the body serialized.
+ */
+export interface PreparedRequest {
+  /** The SDK method, e.g. "tags.get". */
+  operation: string;
+  method: HttpMethod;
+  /** The encoded path under /api/{v}/, e.g. "tags/abc". */
   path: string;
-  query?: Record<string, string>;
-  body?: Record<string, unknown>;
-  options?: RequestOptions;
+  /** "<METHOD> /api/{v}/<path>" for messages: the path, never the query string. */
+  label: string;
+  query: Record<string, string>;
+  /** The JSON body text, when the request has one. */
+  body: string | undefined;
+  /** Per-request headers: X-Actor-ID, the namespace pair, X-Request-ID. */
+  headers: Record<string, string>;
+  signal: AbortSignal | undefined;
 }
 
 /** A 2xx response, before its envelope is checked. */
@@ -49,11 +51,9 @@ interface Received {
   requestId: string | null;
 }
 
-const API_PREFIX = "/api/v1";
-
 /**
  * Transport is the single HTTP entry point. It builds requests under the
- * /api/v1 prefix, attaches the auth/tenant headers, sends them through the
+ * /api/{v} prefix, attaches the auth/tenant headers, sends them through the
  * platform `fetch` (or the injected one), and converts non-2xx responses into
  * typed errors.
  *
@@ -85,7 +85,7 @@ export class Transport {
     // browser-style fetch throws "Illegal invocation" when `this` is not the
     // global object.
     this.#fetch = config.fetch ?? ((input, init) => globalThis.fetch(input, init));
-    this.#root = `${config.baseUrl.replace(/\/+$/, "")}${API_PREFIX}`;
+    this.#root = `${config.baseUrl.replace(/\/+$/, "")}/api/${config.apiVersion}`;
     this.#token = config.token;
     this.#actorId = config.actorId ?? null;
     this.#timeout = config.timeout;
@@ -103,7 +103,7 @@ export class Transport {
    * @throws OctonomyMalformedResponseError when the 2xx body has no non-empty
    *   JSON object under `data`.
    */
-  async one<T>(args: RequestArgs, map: (raw: Record<string, unknown>) => T): Promise<T> {
+  async one<T>(args: PreparedRequest, map: (raw: Record<string, unknown>) => T): Promise<T> {
     const received = await this.send(args);
     const data = isRecord(received.body) ? received.body.data : undefined;
     if (!isResource(data)) {
@@ -119,7 +119,7 @@ export class Transport {
    * @throws OctonomyMalformedResponseError when `data` is not an array of
    *   non-empty objects, or `pagination` is not an object.
    */
-  async many<T>(args: RequestArgs, map: (raw: Record<string, unknown>) => T): Promise<Page<T>> {
+  async many<T>(args: PreparedRequest, map: (raw: Record<string, unknown>) => T): Promise<Page<T>> {
     const received = await this.send(args);
     const body = isRecord(received.body) ? received.body : {};
     const rows = body.data;
@@ -139,21 +139,21 @@ export class Transport {
    * Call an endpoint that answers 204 No Content (delete/deactivate). Any body
    * a 2xx carries is ignored.
    */
-  async none(args: RequestArgs): Promise<void> {
+  async none(args: PreparedRequest): Promise<void> {
     await this.send(args);
   }
 
   /** Send the request and return the 2xx; throw a typed error for anything else. */
-  private async send(args: RequestArgs): Promise<Received> {
+  private async send(args: PreparedRequest): Promise<Received> {
     const headers: Record<string, string> = { ...this.#headers };
-    const actor = args.options?.actorId ?? this.#actorId;
-    if (actor) {
-      headers["X-Actor-ID"] = actor;
+    if (this.#actorId !== null) {
+      headers["X-Actor-ID"] = this.#actorId;
     }
+    Object.assign(headers, args.headers);
     const init: Omit<FetchLikeInit, "signal"> = { method: args.method, headers };
     if (args.body !== undefined) {
       headers["Content-Type"] = "application/json";
-      init.body = JSON.stringify(args.body);
+      init.body = args.body;
     }
 
     const response = await this.exchange(buildUrl(this.#root, args), init, args);
@@ -173,9 +173,9 @@ export class Transport {
   private async exchange(
     url: string,
     init: Omit<FetchLikeInit, "signal">,
-    args: RequestArgs,
+    args: PreparedRequest,
   ): Promise<{ status: number; text: string; requestId: string | null }> {
-    const callerSignal = args.options?.signal;
+    const callerSignal = args.signal;
     if (callerSignal?.aborted) {
       throw this.transportError("aborted", args, null);
     }
@@ -224,10 +224,10 @@ export class Transport {
    */
   private transportError(
     reason: TransportErrorReason,
-    args: RequestArgs,
+    args: PreparedRequest,
     error: unknown,
   ): OctonomyTransportError {
-    const endpoint = `${args.method} ${API_PREFIX}/${args.path}`;
+    const endpoint = args.label;
     if (reason === "timeout") {
       return new OctonomyTransportError(
         `octonomy: ${endpoint} timed out after ${this.#timeout} ms. The client timeout covers ` +
@@ -253,8 +253,8 @@ export class Transport {
 }
 
 /** The request URL: the API root, the service's path and its query string. */
-function buildUrl(root: string, args: RequestArgs): string {
-  const search = new URLSearchParams(args.query ?? {}).toString();
+function buildUrl(root: string, args: PreparedRequest): string {
+  const search = new URLSearchParams(args.query).toString();
   return search === "" ? `${root}/${args.path}` : `${root}/${args.path}?${search}`;
 }
 
@@ -312,11 +312,11 @@ function isResource(value: unknown): value is Record<string, unknown> {
 }
 
 function malformed(
-  args: RequestArgs,
+  args: PreparedRequest,
   received: Received,
   problem: string,
 ): OctonomyMalformedResponseError {
-  const endpoint = `${args.method} ${API_PREFIX}/${args.path}`;
+  const endpoint = args.label;
   return new OctonomyMalformedResponseError(
     `octonomy: malformed response from ${endpoint} (HTTP ${received.status}): ${problem}. ` +
       "The SDK cannot tell which side is out of step: check that baseUrl is the Octonomy API's " +

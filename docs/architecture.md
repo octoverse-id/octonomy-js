@@ -1,31 +1,41 @@
 # Architecture
 
-`octonomy-js` is a thin, hand-written client for the Octonomy REST **v1** API, built on the platform
-`fetch` with no runtime dependencies, and published as dual ESM + CJS. The design goal is that an agent (or human) can add a new resource by
-copying an existing service file and changing the types and mappers.
+`octonomy-js` is a thin, hand-written client for the Octonomy REST API (`/api/v2` by default, `/api/v1`
+when pinned), built on the platform `fetch` with no runtime dependencies, and published as dual ESM +
+CJS. The design goal is that an agent (or human) can add a new resource by copying an existing service
+file and changing the types, the operation entries and the mapper.
 
 ## Layers
 
 | File | Responsibility |
 | ---- | -------------- |
 | `src/index.ts` | The public surface — re-exports the client, types, and error classes. |
-| `src/client.ts` | `Octonomy` class + `OctonomyConfig`; validates config and wires services. |
-| `src/transport.ts` | `Transport` + `RequestOptions`: builds `/api/v1` URLs, sets headers, runs each `fetch` under the client timeout and the caller's `signal`, reads the whole body, maps status → error, and checks the response envelope in `one()` / `many()` / `none()`. |
+| `src/client.ts` | `Octonomy` class + `OctonomyConfig`; validates config (refusing with `OctonomyConfigError`) and wires services. |
+| `src/request.ts` | The public per-call types: `RequestOptions` and `Namespace`. |
+| `src/operation.ts` | The operation table's building blocks (`operation()`, `query()`/`body()` fields, the `one()`/`many()`/`none()` readers) and `Caller`, which checks a call against its entry, builds the request and hands it to `Transport`; `@internal`. |
+| `src/operations.ts` | `OPERATIONS`: every service's entries in one list, read by the docs and coverage tests; `@internal`. |
+| `src/guards.ts` | The pre-send checks (header values, namespaces, path segments, `baseUrl`, JSON bodies), each describing a defect without echoing the value; `@internal`. |
+| `src/transport.ts` | `Transport`: builds `/api/{apiVersion}` URLs, sets headers, runs each `fetch` under the client timeout and the caller's `signal`, reads the whole body, maps status → error, and checks the response envelope in `one()` / `many()` / `none()`. |
 | `src/fetch.ts` | `FetchLike` and its request/response types: the structural `fetch` shape the transport calls (the global `fetch` or an injected one). |
 | `src/redact.ts` | The allowlists of platform error names and codes a transport error may copy from an underlying failure; `@internal`. |
-| `src/errors.ts` | `OctonomyError` base; `ApiError` (+ `NotFound`/`Conflict`/`Validation`/`Authentication`/`Forbidden`); `OctonomyConfigError`, `OctonomyTransportError`, `OctonomyMalformedResponseError`; `isApiError`; `ErrorCode`. |
+| `src/errors.ts` | `OctonomyError` base; `ApiError` (+ `NotFound`/`Conflict`/`Validation`/`Authentication`/`Forbidden`); `OctonomyConfigError`, `OctonomyUsageError`, `OctonomyTransportError`, `OctonomyMalformedResponseError`; `isApiError`; `ErrorCode`. |
 | `src/pagination.ts` | `Page<T>`, `Pagination`, `ListOptions`, `parsePagination`. |
-| `src/resources/*.ts` | One per resource: the model type, `*Params` input types, mappers, and the `*Service` class. |
+| `src/resources/*.ts` | One per resource: the model type, `*Params` input types, the `fromApi` mapper, the operation entries, and the `*Service` class. |
 | `src/internal.ts` | Defensive JSON readers (`stringOr`, `nullableString`, `parseDate`, …); `@internal`. |
 | `src/version.ts` | The `VERSION` constant (User-Agent + version-check). |
 
 ## Request lifecycle
 
-1. A service method (e.g. `client.tags.create`) maps camelCase params to the snake_case wire body and
-   calls `transport.one()`, `many()` or `none()` with `{ method, path, query?, body?, options? }`,
-   picked by the endpoint's response shape, plus its `fromApi` mapper.
-2. `Transport` builds `baseUrl + "/api/v1/" + path` plus the query string, adds the auth/tenant headers
-   (and `Content-Type: application/json` when there is a body), and calls `fetch`. One
+1. A service method (e.g. `client.tags.create`) passes its arguments and its operation entry to
+   `Caller.call()`. The caller checks them before any I/O (surplus arguments, path segments, slot
+   shapes, undeclared keys, the namespace and header values, a v1 client given v2-only inputs) and
+   throws `OctonomyUsageError` on a defect. Otherwise it fills the path, maps each camelCase params key
+   to its snake_case wire name in the query or the JSON body, turns `RequestOptions` into headers
+   (`X-Actor-ID`, `X-Request-ID`, `X-Namespace-Type`/`X-Namespace-ID`), and calls the entry's reader:
+   `transport.one()`, `many()` or `none()`, picked by the endpoint's response shape, with its
+   `fromApi` mapper.
+2. `Transport` builds `baseUrl + "/api/" + apiVersion + "/" + path` plus the query string, adds the
+   auth/tenant headers (and `Content-Type: application/json` when there is a body), and calls `fetch`. One
    `AbortController` per request is fired by the client timeout (default 30 s) or by the caller's
    `signal`; the timer and the listener are released in `finally`. The timeout covers reading the
    body, which is read whole and parsed as JSON when it parses.
@@ -39,12 +49,14 @@ copying an existing service file and changing the types and mappers.
    service the raw body, so a service cannot skip the envelope check (#49).
 
 ```
-caller ─▶ service.method ─▶ Transport.one/many/none ─▶ fetch ─▶ Octonomy /api/v1
-                                  │
-                                  ├─ no response (network/timeout/abort) → throw OctonomyTransportError
-                                  ├─ 2xx, envelope ok → data → fromApi (→ Page for many)
-                                  ├─ 2xx, no envelope → throw OctonomyMalformedResponseError
-                                  └─ !2xx → throw ApiError subclass (statusCode, code, details, requestId)
+caller ─▶ service.method ─▶ Caller.call ─▶ Transport.one/many/none ─▶ fetch ─▶ Octonomy /api/v2
+                              │                    │
+                              └─ defect → throw OctonomyUsageError (nothing sent)
+                                                   │
+                                                   ├─ no response (network/timeout/abort) → throw OctonomyTransportError
+                                                   ├─ 2xx, envelope ok → data → fromApi (→ Page for many)
+                                                   ├─ 2xx, no envelope → throw OctonomyMalformedResponseError
+                                                   └─ !2xx → throw ApiError subclass (statusCode, code, details, requestId)
 ```
 
 ## Conventions that keep it faithful
@@ -56,9 +68,10 @@ caller ─▶ service.method ─▶ Transport.one/many/none ─▶ fetch ─▶ 
   divergence is noted in `src/transport.ts`.
 - **Tests replay the real server:** success responses come from fixtures captured from a running
   Octonomy (`test/fixtures/`), never from hand-written bodies. See `test/fixtures/README.md`.
-- **camelCase ↔ snake_case:** the public API is camelCase (idiomatic TS). Each resource owns its
-  `fromApi` (wire → model), `createToApi`/`updateToApi` (params → wire, omitting `undefined`), and
-  `listToQuery` (params → query, stringifying booleans). Timestamps parse to `Date`.
+- **camelCase ↔ snake_case:** the public API is camelCase (idiomatic TS). Each operation entry's
+  `fields` names every params key's wire name and whether it goes in the query or the body
+  (`undefined` keys are skipped, booleans and numbers stringify in the query), and each resource's
+  `fromApi` maps the wire model back. Timestamps parse to `Date`.
 - **Typed errors:** callers branch with `instanceof` or `isApiError`; the SDK never returns error
   codes. `noUncheckedIndexedAccess` + `unknown`-first parsing keep hydration total.
 - **No hidden behavior:** the client never retries or logs. Logging, tracing, retries and proxies
@@ -70,12 +83,18 @@ Every request is scoped to one tenant via `X-Tenant-ID` (`tenantId`, required). 
 may be shared (`applicationId === null`) or application-specific; assignments always carry an
 `applicationId`. The SDK passes these through faithfully — the server enforces isolation.
 
+On the v2 API a request can also be scoped to a namespace inside the tenant, sent as the
+`X-Namespace-Type` / `X-Namespace-ID` pair from `RequestOptions.namespace`. There is no client-wide
+namespace: a call that forgot it would read or write the tenant-wide data, so each call names its own.
+A v1 client refuses a namespace (and `includeGlobal`) rather than send headers an older server ignores.
+
 ## Extending the client
 
 To add a resource, follow `src/resources/tags.ts`:
 
 1. Read the matching schema(s) in `docs/openapi.yaml`.
-2. Add the model interface, `*Params` types, mappers, and a `*Service` class.
+2. Add the model interface, `*Params` types, the `fromApi` mapper, an operation entry per endpoint
+   (listed in `src/operations.ts`), and a `*Service` class whose methods call `Caller.call()`.
 3. Wire a property onto `Octonomy` and re-export from `src/index.ts`.
 4. Add `makeClient`-based Vitest tests that replay captured fixtures, and a CHANGELOG entry.
 
