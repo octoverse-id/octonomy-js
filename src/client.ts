@@ -1,3 +1,4 @@
+import { refusalDocsUrl } from "./error-table";
 import { type ConfigErrorReason, OctonomyConfigError } from "./errors";
 import type { FetchLike } from "./fetch";
 import { baseUrlDefect, headerValueDefect, isPlainObject, typeOf } from "./guards";
@@ -111,7 +112,11 @@ export class Octonomy {
 }
 
 function refuse(reason: ConfigErrorReason, problem: string, fix: string): OctonomyConfigError {
-  return new OctonomyConfigError(`octonomy: ${problem}`, { reason, fix });
+  return new OctonomyConfigError(`[${reason}] ${problem} Fix: ${fix}`, {
+    reason,
+    fix,
+    docsUrl: refusalDocsUrl("config", reason),
+  });
 }
 
 function validateConfig(config: OctonomyConfig): void {

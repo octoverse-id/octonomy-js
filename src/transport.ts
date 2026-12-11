@@ -1,14 +1,36 @@
 import {
-  ApiError,
-  OctonomyMalformedResponseError,
-  OctonomyTransportError,
+  apiErrorFor,
+  malformedErrorFor,
+  type RequestFacts,
+  type TransportFailure,
+  transportErrorFor,
+} from "./error-table";
+import {
+  type MalformedResponseReason,
+  OctonomyError,
+  type OctonomyMalformedResponseError,
+  type OctonomyTransportError,
+  type RequestContext,
   type TransportErrorReason,
 } from "./errors";
-import type { FetchLike, FetchLikeBody, FetchLikeInit, FetchLikeResponse } from "./fetch";
+import type {
+  FetchLike,
+  FetchLikeBody,
+  FetchLikeBodyReader,
+  FetchLikeInit,
+  FetchLikeResponse,
+} from "./fetch";
 import { isRecord } from "./internal";
 import type { ApiVersion, HttpMethod } from "./operation";
 import { type Page, parsePagination } from "./pagination";
-import { causeCodeOf, causeNameOf } from "./redact";
+import {
+  causeCodeOf,
+  causeNameOf,
+  isPreDispatchCode,
+  rawNameOf,
+  scrubText,
+  traceOf,
+} from "./redact";
 import { VERSION } from "./version";
 
 /** Configuration the Transport needs; built by the Client from OctonomyConfig. */
@@ -34,6 +56,12 @@ export interface PreparedRequest {
   method: HttpMethod;
   /** The encoded path under /api/{v}/, e.g. "tags/abc". */
   path: string;
+  /** True when resending the request unchanged is safe (reads). */
+  idempotent: boolean;
+  /** The 2xx statuses the operation answers with. */
+  success: readonly number[];
+  /** For a write, the call that shows whether it was applied; null for a read. */
+  reread: string | null;
   /** "<METHOD> /api/{v}/<path>" for messages: the path, never the query string. */
   label: string;
   query: Record<string, string>;
@@ -44,11 +72,32 @@ export interface PreparedRequest {
   signal: AbortSignal | undefined;
 }
 
+/**
+ * The most a 2xx body may hold, in decoded bytes counted as the stream is
+ * read (never from Content-Length). Beyond it the read stops and the request
+ * rejects, so a runaway body cannot exhaust the caller's memory.
+ */
+export const MAX_BODY_BYTES = 16 * 1024 * 1024;
+
+/** The most of a non-2xx body read; beyond it the error is mapped by status alone. */
+export const MAX_ERROR_BODY_BYTES = 64 * 1024;
+
+/** What one exchange produced. `text` is null for a non-2xx body over its cap. */
+interface Exchanged {
+  status: number;
+  text: string | null;
+  requestId: string | null;
+}
+
+/** A response body: its JSON value when it parses, or `json: false`. */
+type Decoded = { json: true; value: unknown } | { json: false };
+
 /** A 2xx response, before its envelope is checked. */
 interface Received {
   status: number;
-  body: unknown;
+  body: Decoded;
   requestId: string | null;
+  facts: RequestFacts;
 }
 
 /**
@@ -74,7 +123,13 @@ export class Transport {
   // Private fields keep the token out of util.inspect, JSON.stringify and
   // property enumeration of the client graph.
   readonly #fetch: FetchLike;
+  /** True when the caller injected `fetch`: a wrapper may have dispatched before failing. */
+  readonly #injected: boolean;
+  readonly #apiVersion: ApiVersion;
   readonly #root: string;
+  /** The root's path (a baseUrl path prefix plus /api/{v}), for error contexts. */
+  readonly #rootPath: string;
+  readonly #origin: string;
   readonly #headers: Readonly<Record<string, string>>;
   readonly #token: string;
   readonly #actorId: string | null;
@@ -85,7 +140,12 @@ export class Transport {
     // browser-style fetch throws "Illegal invocation" when `this` is not the
     // global object.
     this.#fetch = config.fetch ?? ((input, init) => globalThis.fetch(input, init));
+    this.#injected = config.fetch !== undefined;
+    this.#apiVersion = config.apiVersion;
     this.#root = `${config.baseUrl.replace(/\/+$/, "")}/api/${config.apiVersion}`;
+    const root = new URL(this.#root);
+    this.#rootPath = root.pathname.replace(/\/+$/, "");
+    this.#origin = root.origin;
     this.#token = config.token;
     this.#actorId = config.actorId ?? null;
     this.#timeout = config.timeout;
@@ -105,9 +165,11 @@ export class Transport {
    */
   async one<T>(args: PreparedRequest, map: (raw: Record<string, unknown>) => T): Promise<T> {
     const received = await this.send(args);
-    const data = isRecord(received.body) ? received.body.data : undefined;
+    expectStatus(received, args);
+    const body = jsonBody(received);
+    const data = isRecord(body) ? body.data : undefined;
     if (!isResource(data)) {
-      throw malformed(args, received, 'expected a non-empty JSON object under "data"');
+      throw malformed(received, "envelope", 'expected a non-empty JSON object under "data"');
     }
     return map(data);
   }
@@ -121,26 +183,40 @@ export class Transport {
    */
   async many<T>(args: PreparedRequest, map: (raw: Record<string, unknown>) => T): Promise<Page<T>> {
     const received = await this.send(args);
-    const body = isRecord(received.body) ? received.body : {};
+    expectStatus(received, args);
+    const decoded = jsonBody(received);
+    const body = isRecord(decoded) ? decoded : {};
     const rows = body.data;
     if (!Array.isArray(rows)) {
-      throw malformed(args, received, 'expected a JSON array under "data"');
+      throw malformed(received, "envelope", 'expected a JSON array under "data"');
     }
     if (!rows.every(isResource)) {
-      throw malformed(args, received, 'expected every "data" item to be a non-empty JSON object');
+      throw malformed(
+        received,
+        "envelope",
+        'expected every "data" item to be a non-empty JSON object',
+      );
     }
     if (!isRecord(body.pagination)) {
-      throw malformed(args, received, 'expected a JSON object under "pagination"');
+      throw malformed(received, "envelope", 'expected a JSON object under "pagination"');
     }
     return { data: rows.map(map), pagination: parsePagination(body.pagination) };
   }
 
   /**
-   * Call an endpoint that answers 204 No Content (delete/deactivate). Any body
-   * a 2xx carries is ignored.
+   * Call an endpoint that answers 204 No Content (delete/deactivate). Any
+   * other 2xx rejects: an HTML 200 from a proxy or an SPA host would
+   * otherwise report a delete that never happened (octonomy-go asserts 204).
    */
   async none(args: PreparedRequest): Promise<void> {
-    await this.send(args);
+    const received = await this.send(args);
+    if (received.status !== 204) {
+      throw malformed(
+        received,
+        "unexpected_delete_response",
+        "expected 204 No Content; the delete may not have happened",
+      );
+    }
   }
 
   /** Send the request and return the 2xx; throw a typed error for anything else. */
@@ -156,59 +232,106 @@ export class Transport {
       init.body = args.body;
     }
 
-    const response = await this.exchange(buildUrl(this.#root, args), init, args);
-    const body = decodeBody(response.text);
+    const facts = this.facts(args);
+    const response = await this.exchange(buildUrl(this.#root, args), init, args, facts);
+    const body: Decoded = response.text === null ? { json: false } : decodeBody(response.text);
     if (response.status < 200 || response.status >= 300) {
-      throw ApiError.fromResponse(response.status, body);
+      throw apiErrorFor(facts, response.status, body.json ? body.value : null, response.requestId);
     }
-    return { status: response.status, body, requestId: response.requestId };
+    return { status: response.status, body, requestId: response.requestId, facts };
   }
 
   /**
-   * Run one fetch and read its whole body under the client timeout and the
-   * caller's signal. Both feed one AbortController through listeners released
-   * in `finally`: `AbortSignal.any` would leave dependent signals on a reused
-   * caller signal until garbage collection.
+   * What an error from this request may say about it: the request context
+   * (never the token, headers or body), the operation's idempotency and its
+   * re-read call.
+   */
+  private facts(args: PreparedRequest): RequestFacts {
+    const token = this.#token;
+    const namespaceType = args.headers["X-Namespace-Type"];
+    const namespaceId = args.headers["X-Namespace-ID"];
+    const query: Record<string, string> = {};
+    for (const [key, value] of Object.entries(args.query)) {
+      query[key] = scrubText(value, token);
+    }
+    // Every caller-supplied string is scrubbed, not just the path and query: a
+    // namespace part or request id can hold the token by mistake, and the
+    // context is serialized with the error.
+    const requestId = args.headers["X-Request-ID"];
+    const context: RequestContext = Object.freeze({
+      apiVersion: this.#apiVersion,
+      method: args.method,
+      path: scrubText(`${this.#rootPath}/${args.path}`, token),
+      query: Object.freeze(query),
+      namespace:
+        namespaceType !== undefined && namespaceId !== undefined
+          ? Object.freeze({
+              type: scrubText(namespaceType, token),
+              id: scrubText(namespaceId, token),
+            })
+          : null,
+      sdkVersion: VERSION,
+      origin: scrubText(this.#origin, token),
+      requestId: requestId === undefined ? null : scrubText(requestId, token),
+    });
+    return { context, idempotent: args.idempotent, reread: args.reread, token };
+  }
+
+  /**
+   * Run one fetch and read its body under the client timeout and the caller's
+   * signal. The fetch and the read run as one task, raced once against a
+   * deadline that the timer or the caller's abort settles. So the call
+   * settles on time even when an injected fetch ignores `signal` or a body
+   * stalls: at the deadline the reader is cancelled (never awaited), a late
+   * response's body is cancelled, and a late rejection is swallowed.
+   *
+   * The timer and the listener are released in `finally`; `AbortSignal.any`
+   * would leave dependent signals on a reused caller signal until garbage
+   * collection.
    */
   private async exchange(
     url: string,
     init: Omit<FetchLikeInit, "signal">,
     args: PreparedRequest,
-  ): Promise<{ status: number; text: string; requestId: string | null }> {
+    facts: RequestFacts,
+  ): Promise<Exchanged> {
     const callerSignal = args.signal;
     if (callerSignal?.aborted) {
-      throw this.transportError("aborted", args, null);
+      // Refused before dispatch: nothing reached the server.
+      throw this.transportError(facts, { reason: "aborted", preDispatch: true });
     }
 
     const controller = new AbortController();
-    let stopped: "timeout" | "aborted" | null = null;
-    const onAbort = (): void => {
-      stopped ??= "aborted";
+    const deadline = deferred();
+    let reader: FetchLikeBodyReader | null = null;
+    let stopped = false;
+    const stop = (reason: "timeout" | "aborted"): void => {
+      if (stopped) {
+        return;
+      }
+      stopped = true;
+      // Settle first, so the caller's rejection wins any race with the
+      // fetch's own reaction to the abort.
+      deadline.reject(this.transportError(facts, { reason }));
       controller.abort();
+      if (reader !== null) {
+        cancelQuietly(reader);
+      }
     };
+    const onAbort = (): void => stop("aborted");
     callerSignal?.addEventListener("abort", onAbort, { once: true });
-    const timer =
-      this.#timeout > 0
-        ? setTimeout(() => {
-            stopped ??= "timeout";
-            controller.abort();
-          }, this.#timeout)
-        : undefined;
+    const timer = this.#timeout > 0 ? setTimeout(() => stop("timeout"), this.#timeout) : undefined;
 
-    const fetchImpl = this.#fetch;
+    const work = this.receive(url, { ...init, signal: controller.signal }, facts, (taken) => {
+      reader = taken;
+      if (stopped) {
+        cancelQuietly(taken);
+      }
+    });
+    // After the deadline wins, a late rejection has no one to reach.
+    work.catch(ignore);
     try {
-      const response: FetchLikeResponse = await fetchImpl(url, {
-        ...init,
-        signal: controller.signal,
-      });
-      const text = await readText(response.body);
-      return {
-        status: response.status,
-        text,
-        requestId: response.headers.get("X-Request-ID"),
-      };
-    } catch (error) {
-      throw this.transportError(stopped ?? "network", args, error);
+      return await Promise.race([work, deadline.promise]);
     } finally {
       if (timer !== undefined) {
         clearTimeout(timer);
@@ -218,37 +341,118 @@ export class Transport {
   }
 
   /**
+   * Fetch and read the body. Redirects are never followed (`redirect:
+   * "manual"`): following one can turn a POST into a GET or carry the token
+   * to another host. A 2xx body is read up to 16 MiB, a non-2xx body up to
+   * 64 KiB. Every body not read to its end is cancelled in `finally` (a 3xx,
+   * a cap, a throw between headers and body), so none holds a pooled
+   * connection.
+   */
+  private async receive(
+    url: string,
+    init: FetchLikeInit,
+    facts: RequestFacts,
+    track: (reader: FetchLikeBodyReader) => void,
+  ): Promise<Exchanged> {
+    let response: FetchLikeResponse;
+    try {
+      response = await this.#fetch(url, { ...init, redirect: "manual" });
+    } catch (error) {
+      throw this.failure(facts, error, false);
+    }
+    const body = response.body;
+    let released = false;
+    try {
+      if (init.signal.aborted) {
+        // The deadline already settled the call; drop the late response.
+        throw new Error("late response");
+      }
+      const status = response.status;
+      const requestId = response.headers.get("X-Request-ID");
+      if (response.type === "opaqueredirect" || (status >= 300 && status < 400)) {
+        throw this.transportError(facts, {
+          reason: "redirect",
+          redirect: { status, origin: originOf(response.headers.get("Location")) },
+        });
+      }
+      const ok = status >= 200 && status < 300;
+      const read = await readCapped(body, ok ? MAX_BODY_BYTES : MAX_ERROR_BODY_BYTES, track);
+      released = true;
+      if (ok && read === null) {
+        throw malformedErrorFor(
+          facts,
+          "response_too_large",
+          status,
+          requestId,
+          `the body exceeded ${MAX_BODY_BYTES} bytes, so the SDK stopped reading it`,
+        );
+      }
+      return { status, text: read, requestId };
+    } catch (error) {
+      if (error instanceof OctonomyError) {
+        throw error;
+      }
+      throw this.failure(facts, error, true);
+    } finally {
+      if (!released) {
+        discard(body);
+      }
+    }
+  }
+
+  /**
+   * Classify what `fetch`, or a body read, threw. Through an injected `fetch`,
+   * anything but the platform's network `TypeError` or an `AbortError` is a
+   * defect in the wrapper (`fetch_threw`), reported with its stack frames.
+   */
+  private failure(
+    facts: RequestFacts,
+    error: unknown,
+    afterHeaders: boolean,
+  ): OctonomyTransportError {
+    const name = rawNameOf(error);
+    const platform = name === "TypeError" || name === "AbortError" || name === "TimeoutError";
+    if (this.#injected && !platform) {
+      return this.transportError(facts, {
+        reason: "fetch_threw",
+        causeName: causeNameOf(error),
+        trace: traceOf(error),
+      });
+    }
+    const causeCode = causeCodeOf(error, this.#token);
+    return this.transportError(facts, {
+      reason: "network",
+      causeName: causeNameOf(error),
+      causeCode,
+      // Only a failure before any response can prove nothing was sent, and
+      // only through the global fetch (ENG-41).
+      preDispatch: !afterHeaders && !this.#injected && isPreDispatchCode(causeCode),
+    });
+  }
+
+  /**
    * Build the error for a request that got no usable response. The underlying
    * error is read for its name and code only and never attached, so nothing it
    * carries (the request, its headers) reaches the caller's logs.
+   *
+   * A write's side effects are `none` only when the failure proves the request
+   * never left: an already-aborted signal, or, through the global `fetch`, a
+   * cause such as ECONNREFUSED. Through an injected `fetch` they stay
+   * `unknown`, since a wrapper may have dispatched an earlier attempt.
    */
   private transportError(
-    reason: TransportErrorReason,
-    args: PreparedRequest,
-    error: unknown,
+    facts: RequestFacts,
+    failure: Partial<TransportFailure> & { reason: TransportErrorReason },
   ): OctonomyTransportError {
-    const endpoint = args.label;
-    if (reason === "timeout") {
-      return new OctonomyTransportError(
-        `octonomy: ${endpoint} timed out after ${this.#timeout} ms. The client timeout covers ` +
-          "the whole exchange, including reading the response body; raise `timeout` if the " +
-          "server is slow but healthy.",
-        { reason, causeCode: null },
-      );
-    }
-    if (reason === "aborted") {
-      return new OctonomyTransportError(
-        `octonomy: ${endpoint} was aborted by the caller's signal.`,
-        { reason, causeCode: null },
-      );
-    }
-    const causeCode = causeCodeOf(error, this.#token);
-    const detail = [causeNameOf(error), causeCode].filter((part) => part !== null).join(", ");
-    return new OctonomyTransportError(
-      `octonomy: ${endpoint} failed before a response arrived (${detail}). Check that baseUrl ` +
-        "is reachable from this host, including any proxy between them.",
-      { reason, causeCode },
-    );
+    return transportErrorFor(facts, {
+      preDispatch: false,
+      causeName: null,
+      causeCode: null,
+      timeoutMs: this.#timeout,
+      redirect: null,
+      trace: [],
+      ...failure,
+    });
   }
 }
 
@@ -258,15 +462,68 @@ function buildUrl(root: string, args: PreparedRequest): string {
   return search === "" ? `${root}/${args.path}` : `${root}/${args.path}?${search}`;
 }
 
+function ignore(): void {}
+
+/** A promise that only rejects, and its reject function. */
+function deferred(): { promise: Promise<never>; reject: (error: unknown) => void } {
+  let reject: (error: unknown) => void = ignore;
+  const promise = new Promise<never>((_resolve, settle) => {
+    reject = settle;
+  });
+  return { promise, reject };
+}
+
+/** Cancel a reader without waiting: a `cancel()` that never settles must not hold the call. */
+function cancelQuietly(reader: FetchLikeBodyReader): void {
+  try {
+    reader.cancel().catch(ignore);
+  } catch {
+    // Already released or errored: nothing left to free.
+  }
+}
+
+/** Cancel a body that was not read, so it does not pin a pooled connection. */
+function discard(body: FetchLikeBody | null): void {
+  if (body === null) {
+    return;
+  }
+  try {
+    cancelQuietly(body.getReader());
+  } catch {
+    // Locked or already consumed.
+  }
+}
+
+/** The origin a Location header names, or null when it is missing, relative or not http(s). */
+function originOf(location: string | null): string | null {
+  if (location === null) {
+    return null;
+  }
+  try {
+    const url = new URL(location);
+    // `origin` never includes userinfo.
+    return url.protocol === "http:" || url.protocol === "https:" ? url.origin : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Read a whole response body as UTF-8 text. Chunks are collected and joined
- * once rather than concatenated per read.
+ * Read a body as UTF-8 text, or null once it exceeds `cap` bytes (the reader
+ * is then cancelled). Chunks are collected and joined once rather than
+ * concatenated per read, and no read is raced: the deadline cancels the
+ * reader instead.
  */
-async function readText(body: FetchLikeBody | null): Promise<string> {
+async function readCapped(
+  body: FetchLikeBody | null,
+  cap: number,
+  track: (reader: FetchLikeBodyReader) => void,
+): Promise<string | null> {
   if (body === null) {
     return "";
   }
   const reader = body.getReader();
+  track(reader);
   const chunks: Uint8Array[] = [];
   let size = 0;
   try {
@@ -275,11 +532,19 @@ async function readText(body: FetchLikeBody | null): Promise<string> {
       if (chunk.done) {
         break;
       }
-      chunks.push(chunk.value);
       size += chunk.value.byteLength;
+      if (size > cap) {
+        cancelQuietly(reader);
+        return null;
+      }
+      chunks.push(chunk.value);
     }
   } finally {
-    reader.releaseLock();
+    try {
+      reader.releaseLock();
+    } catch {
+      // A pending read after cancel: the lock goes with the stream.
+    }
   }
   const joined = new Uint8Array(size);
   let offset = 0;
@@ -290,20 +555,35 @@ async function readText(body: FetchLikeBody | null): Promise<string> {
   return new TextDecoder().decode(joined);
 }
 
-/**
- * The response body as JSON when it parses, else the raw text (an empty body
- * stays ""), as the earlier axios transport decoded it: the envelope checks and the
- * status-based error fallback then see the same values.
- */
-function decodeBody(text: string): unknown {
+/** The response body as JSON when it parses; an empty or non-JSON body is `json: false`. */
+function decodeBody(text: string): Decoded {
   if (text === "") {
-    return "";
+    return { json: false };
   }
   try {
-    return JSON.parse(text) as unknown;
+    return { json: true, value: JSON.parse(text) as unknown };
   } catch {
-    return text;
+    return { json: false };
   }
+}
+
+/** A 2xx outside the operation's success statuses is `unexpected_status`. */
+function expectStatus(received: Received, args: PreparedRequest): void {
+  if (!args.success.includes(received.status)) {
+    throw malformed(
+      received,
+      "unexpected_status",
+      `this operation answers ${args.success.join(" or ")}`,
+    );
+  }
+}
+
+/** The 2xx's JSON value; a body that is not JSON is `not_json`. */
+function jsonBody(received: Received): unknown {
+  if (!received.body.json) {
+    throw malformed(received, "not_json", "the body is not JSON");
+  }
+  return received.body.value;
 }
 
 /** An object with at least one key: what a serialized Octonomy resource always is. */
@@ -312,16 +592,9 @@ function isResource(value: unknown): value is Record<string, unknown> {
 }
 
 function malformed(
-  args: PreparedRequest,
   received: Received,
+  reason: MalformedResponseReason,
   problem: string,
 ): OctonomyMalformedResponseError {
-  const endpoint = args.label;
-  return new OctonomyMalformedResponseError(
-    `octonomy: malformed response from ${endpoint} (HTTP ${received.status}): ${problem}. ` +
-      "The SDK cannot tell which side is out of step: check that baseUrl is the Octonomy API's " +
-      "address and that this SDK release supports the server's version; if both hold, report the " +
-      "response to the SDK's maintainers as a contract mismatch.",
-    { statusCode: received.status, requestId: received.requestId },
-  );
+  return malformedErrorFor(received.facts, reason, received.status, received.requestId, problem);
 }

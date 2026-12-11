@@ -12,12 +12,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   dependency lifecycle script runs in CI or on a maintainer's machine. CI actions are pinned by commit
   SHA, and the Dependabot auto-merge workflow is removed: a maintainer reviews and merges every dependency
   update. ([#52](https://github.com/octoverse-id/octonomy-js/issues/52))
+- Every string an SDK error keeps (message, `fix`, `code`, `causeCode`, `requestId`,
+  `serverMessage`, `trace`, and each `details` key and value) has the configured token removed, bare
+  or as `Bearer <token>`. `details` is copied to depth 32 and 10,000 values, beyond which content
+  reads `"[truncated]"`, so a hostile error body cannot exhaust the stack.
+  ([#58](https://github.com/octoverse-id/octonomy-js/issues/58))
+- Redirects are not followed. A 3xx rejects with `OctonomyTransportError` reason `redirect`, naming
+  only the `Location`'s origin (never its credentials, path or query): following one could turn a
+  POST into a GET or send the tenant headers to another host.
+- Response bodies are read up to a cap: 16 MiB for a 2xx, beyond which the call rejects with
+  `OctonomyMalformedResponseError` reason `response_too_large`, and 64 KiB for an error body, beyond
+  which the error is mapped by its status alone. A misrouted or hostile server can no longer make the
+  SDK buffer an unbounded body. ([#58](https://github.com/octoverse-id/octonomy-js/issues/58))
 
 ### Fixed
 - `create()`, `get()` and `update()` on `client.tags` and `client.vocabularies` returned a zero-valued
   model (every string `""`, `createdAt` at 1970-01-01) against a real server. The server wraps each
   single resource in `{"data": {...}}` and the SDK mapped the wrapper itself. They now return the
   resource under `data`. ([#49](https://github.com/octoverse-id/octonomy-js/issues/49))
+- The timeout holds even when an injected `fetch` ignores `signal` or a body's `cancel()` never
+  settles. A body the SDK does not read to its end (a redirect, a capped body, a response that
+  arrives after the deadline) is cancelled, so it does not hold a pooled connection.
+  ([#58](https://github.com/octoverse-id/octonomy-js/issues/58))
 
 ### Added
 - `FetchLike` and its request and response types: the structural `fetch` shape `OctonomyConfig.fetch`
@@ -41,6 +57,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   id, a missing required argument, and a body JSON cannot encode. The message never shows the token.
 - `OctonomyConfig.allowBrowser`, and `reason` and `fix` on `OctonomyConfigError`.
 - `docs/migration.md`, the before/after page for moving from 0.1.0.
+- An agent-ready error contract ([#58](https://github.com/octoverse-id/octonomy-js/issues/58)).
+  Every error carries `fix` (the message's closing `Fix:` sentence) and `docsUrl` (its entry in the
+  new `docs/errors.md`). `ApiError`, `OctonomyTransportError` and `OctonomyMalformedResponseError`
+  add `context` (a `RequestContext`: API version, method, path, query, namespace, SDK version,
+  origin and the request id sent; never the token, headers or body), `sideEffects` (`none`,
+  `complete` or `unknown`) and `retryable` (true only when resending unchanged is safe; the SDK still
+  never retries). Messages read `[<code or reason>] <METHOD> <path>: <what>. <side effects> Fix:
+  <fix>`, and a write whose side effects are unknown names the read to run before retrying.
+- `ErrorCode` covers all 14 server codes. New classes: `FeatureDisabledError`
+  (`namespaced_writes_disabled`, `namespace_api_disabled`), `UnsupportedApiVersionError`
+  (`namespace_not_supported`), `AmbiguousResolutionError` (`ambiguous_resolution`), and
+  `OctonomyWalkInterruptedError` for the coming `walk()` methods.
+- `ApiError.serverMessage`, and `ApiError.requestId` falling back to the `X-Request-ID` response
+  header. `OctonomyMalformedResponseError.reason`: `not_json` for a 2xx that is not JSON, `envelope`
+  for one missing its envelope, `response_too_large`, `unexpected_status` for a 2xx the operation
+  does not answer (a 202 to a read, say), and `unexpected_delete_response`.
+- `OctonomyTransportError.reason` `redirect`, and `fetch_threw` for an injected `fetch` that throws
+  something other than the platform's network `TypeError` or an `AbortError`: a defect in the
+  wrapper, reported with `trace` (at most five stack frames, without the message).
+- `isApiError(error, code)`, which narrows `error.code` to that code.
+- `instanceof` checks a brand, so it holds across the ESM and CommonJS builds loaded in one process.
 
 ### Changed
 - **Breaking:** a list method that receives a 2xx without a well-formed `{data, pagination}` envelope
@@ -59,9 +96,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `adapter` with reason `retired_key`, and a config-level `namespace`), a `tenantId`, `token`,
   `actorId` or `userAgent` that is not printable ASCII or has surrounding whitespace, a `baseUrl` with
   credentials, a query string, a fragment or a scheme other than http(s), an unknown `apiVersion`, and
-  construction where a browser `document` exists unless `allowBrowser: true` is set. Its constructor
-  takes `(problem, { reason, fix })` instead of `(message)`, and its message reads
-  `[reason] problem Fix: fix` and never shows the token or URL credentials.
+  construction where a browser `document` exists unless `allowBrowser: true` is set. Its message
+  reads `[reason] problem Fix: fix` and never shows the token or URL credentials.
+- **Breaking:** an `ApiError`'s `message` is the SDK's (`[not_found] GET /api/v2/tags/x: HTTP 404:
+  …`); the server's own text moved to `serverMessage`. `namespace_not_supported` and
+  `ambiguous_resolution` no longer match `ValidationError`, and `namespaced_writes_disabled` no
+  longer matches `ForbiddenError`: each has its own class (above). Every error class's constructor
+  takes `(message, fields)`, `fields` holding the new required properties, and
+  `ApiError.fromResponse` is removed. ([#58](https://github.com/octoverse-id/octonomy-js/issues/58))
 - **Breaking:** the minimum supported Node version is now 22 (`engines.node: ">=22"`). Node 18
   and Node 20 have reached end-of-life (Node 20 on 2026-04-30), and the next majors of the test and
   build tools drop them. CI covers Node 22 and 24, and the bundle targets `node22`.
@@ -75,11 +117,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** every request has a 30-second default timeout, covering the whole exchange including
   the response body (before, there was none). `timeout: 0` disables it, and a `timeout` that is not
   an integer from 0 to 2147483647 throws `OctonomyConfigError`.
+- **Breaking:** `delete()` resolves only on 204 No Content. Any other 2xx (an HTML 200 from a proxy,
+  say) rejects with `OctonomyMalformedResponseError` reason `unexpected_delete_response`, since the
+  deactivation may not have happened. ([#58](https://github.com/octoverse-id/octonomy-js/issues/58))
 - **Breaking:** `OctonomyTransportError` no longer carries the underlying error as `cause`, because
   that error could hold the request's `Authorization` header. It exposes `reason` (`network`,
   `timeout` or `aborted`) and `causeCode` (a recognized platform code such as `ECONNREFUSED`)
-  instead, and its constructor takes `(message, { reason, causeCode })`. A call whose `signal` is
-  already aborted rejects without sending.
+  instead. A call whose `signal` is already aborted rejects without sending.
 
 ## [0.1.0] - 2026-06-09
 

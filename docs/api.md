@@ -84,15 +84,22 @@ browser runtime without `allowBrowser: true`). Neither error shows the token or 
 
 | Code | HTTP | Class |
 | ---- | ---- | ----- |
-| `validation_error`, `tenant_mismatch`, `application_mismatch`, `inactive_tag` | 400 | `ValidationError` |
+| `validation_error`, `tenant_mismatch`, `application_mismatch`, `inactive_tag`, `namespace_invalid` | 400 | `ValidationError` |
+| `namespace_not_supported` | 400 | `UnsupportedApiVersionError` |
+| `ambiguous_resolution` | 400 | `AmbiguousResolutionError` |
 | `authentication_required` | 401 | `AuthenticationError` |
 | `forbidden` | 403 | `ForbiddenError` |
+| `namespaced_writes_disabled` | 403 | `FeatureDisabledError` |
 | `not_found` | 404 | `NotFoundError` |
-| `conflict` | 409 | `ConflictError` |
-| (other / no envelope) | any | `ApiError` |
+| `conflict`, `scope_immutable` | 409 | `ConflictError` |
+| `namespace_api_disabled` | 503 | `FeatureDisabledError` |
+| (unknown code, or no envelope) | 400/401/403/404/409 | the class for that status |
+| (unknown code, or no envelope) | any other | `ApiError` |
 
-Every error exposes `statusCode`, `code`, `details`, and `requestId`. The string codes are available
-as `ErrorCode`.
+Every `ApiError` exposes `statusCode`, `code`, `serverMessage`, `details`, `requestId` (the
+envelope's, else the `X-Request-ID` response header), `context`, `sideEffects`, `retryable`, `fix` and
+`docsUrl`. The string codes are available as `ErrorCode`. [`errors.md`](errors.md) lists every code
+and SDK reason with its Fix and retry policy.
 
 ## Not yet implemented
 

@@ -29,8 +29,37 @@ shows how to inject undici's `fetch` with a `ProxyAgent`.
 
 ## `OctonomyTransportError` no longer has `cause`
 
-It carries `reason` (`network`, `timeout` or `aborted`) and `causeCode` (such as `ECONNREFUSED`)
-instead, because the underlying error could hold the `Authorization` header.
+It carries `reason` (`network`, `timeout`, `aborted`, `redirect` or `fetch_threw`) and `causeCode`
+(such as `ECONNREFUSED`) instead, because the underlying error could hold the `Authorization` header.
+
+## Redirects are refused, and `delete()` needs a 204
+
+0.1.0 followed redirects. 1.0.0 rejects a 3xx with `OctonomyTransportError` reason `redirect`, whose
+message names the target's origin: once the Octonomy operator confirms that origin is the server,
+set `baseUrl` to it. `delete()` resolved on any 2xx; it now needs 204 No
+Content and rejects another 2xx with `OctonomyMalformedResponseError` reason
+`unexpected_delete_response`, since a 200 from a proxy or a web host does not mean the tag was
+deactivated.
+
+## Error messages are the SDK's; the server's text is `serverMessage`
+
+An `ApiError`'s `message` now names the request, its side effects and the fix. Code that read the
+server's text from `message` reads `serverMessage`:
+
+```ts
+// 0.1.0
+console.log(error.message); // "Tag not found"
+
+// 1.0.0
+console.log(error.serverMessage); // "Tag not found"
+console.log(error.message); // "[not_found] GET /api/v2/tags/x: HTTP 404: Tag not found. ..."
+```
+
+Branch on `code`, the class or `isApiError(error, code)`, never on message text. Three codes moved
+to classes of their own: `namespace_not_supported` (`UnsupportedApiVersionError`, no longer a
+`ValidationError`), `ambiguous_resolution` (`AmbiguousResolutionError`, no longer a
+`ValidationError`) and `namespaced_writes_disabled` (`FeatureDisabledError`, no longer a
+`ForbiddenError`). Error constructors take `(message, fields)`, and `ApiError.fromResponse` is gone.
 
 ## The client targets `/api/v2`
 
@@ -74,4 +103,4 @@ The constructor now throws `OctonomyConfigError` for an unknown config key, a `t
 `actorId` or `userAgent` that is not printable ASCII or has surrounding whitespace, a `baseUrl` with
 credentials, a query string or a fragment, and construction where a browser `document` exists (set
 `allowBrowser: true` in tests that run under jsdom or happy-dom). The error has `reason` and `fix`
-fields, and its constructor takes `(problem, { reason, fix })` instead of `(message)`.
+fields.

@@ -6,16 +6,24 @@ export type {
   ConfigErrorReason,
   ErrorCodeValue,
   MalformedResponseFields,
+  MalformedResponseReason,
+  OctonomyErrorFields,
+  RequestContext,
+  RequestErrorFields,
+  SideEffects,
   TransportErrorFields,
   TransportErrorReason,
   UsageErrorFields,
   UsageErrorReason,
+  WalkInterruptedFields,
 } from "./errors";
 export {
+  AmbiguousResolutionError,
   ApiError,
   AuthenticationError,
   ConflictError,
   ErrorCode,
+  FeatureDisabledError,
   ForbiddenError,
   isApiError,
   NotFoundError,
@@ -24,6 +32,8 @@ export {
   OctonomyMalformedResponseError,
   OctonomyTransportError,
   OctonomyUsageError,
+  OctonomyWalkInterruptedError,
+  UnsupportedApiVersionError,
   ValidationError,
 } from "./errors";
 export type {

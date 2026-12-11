@@ -125,6 +125,7 @@ export const TAG_OPERATIONS = {
     paramsRequired: true,
     success: [201],
     idempotent: false,
+    reread: "tags.list({ slug, type })",
     read: one(fromApi),
   }),
   get: operation<TagGetParams, Tag>({
@@ -135,6 +136,7 @@ export const TAG_OPERATIONS = {
     fields: { applicationId: query("application_id"), includeGlobal: query("include_global") },
     success: [200],
     idempotent: true,
+    reread: null,
     read: one(fromApi),
   }),
   list: operation<TagListParams, Page<Tag>>({
@@ -156,6 +158,7 @@ export const TAG_OPERATIONS = {
     },
     success: [200],
     idempotent: true,
+    reread: null,
     read: many(fromApi),
   }),
   update: operation<TagUpdateParams, Tag>({
@@ -166,7 +169,8 @@ export const TAG_OPERATIONS = {
     fields: WRITE_FIELDS,
     paramsRequired: true,
     success: [200],
-    idempotent: true,
+    idempotent: false,
+    reread: "tags.get({id})",
     read: one(fromApi),
   }),
   delete: operation<TagDeleteParams, void>({
@@ -176,7 +180,8 @@ export const TAG_OPERATIONS = {
     segments: ["id"],
     fields: { applicationId: query("application_id") },
     success: [204],
-    idempotent: true,
+    idempotent: false,
+    reread: "tags.get({id})",
     read: none,
   }),
 };
