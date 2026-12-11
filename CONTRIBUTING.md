@@ -8,11 +8,13 @@ hand-written, axios-based client. Please keep the runtime dependency surface min
 ```bash
 git clone https://github.com/octoverse-id/octonomy-js.git
 cd octonomy-js
-npm install
+npm ci --ignore-scripts
 npm test
 ```
 
-Requires Node 18+. axios is the only runtime dependency; everything else is a devDependency.
+Install with `--ignore-scripts`, as CI does, so no dependency's install script runs on your machine.
+
+Requires Node 20+. axios is the only runtime dependency; everything else is a devDependency.
 
 ## Quality gates
 

@@ -5,8 +5,8 @@ help: ## List available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | \
 		awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
 
-install: ## Install dependencies
-	npm install
+install: ## Install the locked dependencies without running their lifecycle scripts
+	npm ci --ignore-scripts
 
 build: ## Build dual ESM + CJS + type declarations
 	npm run build

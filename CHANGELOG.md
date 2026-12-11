@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- CI, `make install` and the documented setup install with `npm ci --ignore-scripts`, so no
+  dependency lifecycle script runs in CI or on a maintainer's machine. CI actions are pinned by commit
+  SHA, and the Dependabot auto-merge workflow is removed: a maintainer reviews and merges every dependency
+  update. ([#52](https://github.com/octoverse-id/octonomy-js/issues/52))
+
 ### Fixed
 - `create()`, `get()` and `update()` on `client.tags` and `client.vocabularies` returned a zero-valued
   model (every string `""`, `createdAt` at 1970-01-01) against a real server. The server wraps each
