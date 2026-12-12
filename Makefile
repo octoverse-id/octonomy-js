@@ -1,7 +1,8 @@
 .DEFAULT_GOAL := help
 .PHONY: help install build test typecheck lint format check check-docs verify-corpus package-check version-check \
 	promotion-check release-tooling-check actionlint shellcheck release-check harness-up harness-down \
-	harness-logs test-integration fixtures quickstart examples dev-server dev-server-down
+	harness-logs test-integration fixtures quickstart examples dev-server dev-server-down floor-check \
+	proxy-check smoke
 
 help: ## List available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | \
@@ -36,6 +37,24 @@ verify-corpus: ## Re-fetch every vendored fixture and spec from its upstream com
 
 package-check: build ## Pack one tarball and check it: files, install hooks, ESM + CJS load, publint, attw (PACK_DIR=<dir> keeps it)
 	./scripts/package-check.sh $(PACK_DIR)
+
+floor-check: build ## Pack, install outside the checkout, import + require it and make one request (CI: Node 22.0.0)
+	node scripts/floor-check.mjs
+
+proxy-check: build ## Pack, then run the guide's proxy recipe as written through a local forward proxy
+	node scripts/proxy-check/check.mjs
+
+smoke: build ## Pack, then run its README quickstart twice on the running dev server, read-only token
+	@env_file=$$(sh scripts/octonomy-dev-server env); \
+	case "$$env_file" in /*) ;; *) env_file="./$$env_file" ;; esac; \
+	test -f "$$env_file" || { echo "smoke: no $$env_file: run make dev-server first" >&2; exit 2; }; \
+	dir=$$(mktemp -d) && mkdir "$$dir/pack" && \
+	npm pack --ignore-scripts --pack-destination "$$dir/pack" >/dev/null && \
+	echo "smoke: installing into $$dir/smoke (kept for inspection)" && \
+	OCTONOMY_BASE_URL=$$(sed -n 's/^OCTONOMY_TEST_BASE_URL=//p' "$$env_file") \
+	OCTONOMY_TOKEN=$$(sed -n 's/^OCTONOMY_TEST_READ_TOKEN=//p' "$$env_file") \
+	OCTONOMY_TENANT_ID=$$(sed -n 's/^OCTONOMY_TEST_TENANT_ID=//p' "$$env_file") \
+	./scripts/smoke-quickstart.sh "$$dir"/pack/*.tgz "$$dir/smoke"
 
 version-check: ## Fail unless the version stamps, CHANGELOG, README install line and README link pins name one releasable version (TAG=<tag>)
 	./scripts/version-check.sh $(TAG)

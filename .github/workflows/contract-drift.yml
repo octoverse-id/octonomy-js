@@ -1,0 +1,253 @@
+name: Contract drift
+
+# Weekly, and on demand: does the newest Octonomy release still match what this SDK was built and
+# tested against (ENG-27, ENG-28)?
+#
+#   check   `contents: read` and no secret. Finds the newest server release, diffs its two specs with
+#           the vendored ones, runs the integration suite against its image (pinned to the digest
+#           this run resolves) and re-fetches every vendored file from upstream (make verify-corpus).
+#           It uploads a small result file, and the details for a person to read.
+#   report  `issues: write`. Reads only the result file, accepts each field only in a fixed shape,
+#           and files one issue, or comments on the open one. Nothing the server image printed
+#           reaches it, so the image never runs beside a token that can write.
+#
+# To act on a report, target the release as AGENTS.md says ("To target a new server release").
+
+on:
+  schedule:
+    - cron: "23 4 * * 1" # Mondays, 04:23 UTC
+  workflow_dispatch:
+
+# No workflow-level permissions: each job asks for exactly what it needs.
+permissions: {}
+
+concurrency:
+  group: contract-drift
+  cancel-in-progress: false
+
+# bash with pipefail: a step that pipes a check into `tee` fails when the check does.
+defaults:
+  run:
+    shell: bash
+
+env:
+  SERVER_REPO: octoverse-id/octonomy
+  SERVER_IMAGE: ghcr.io/octoverse-id/octonomy
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Find the newest server release
+        id: release
+        # From the tags, not the API: no token and no rate limit. A stable vX.Y.Z is a release.
+        run: |
+          set -euo pipefail
+          read -r commit tag < <(git ls-remote --tags "https://github.com/$SERVER_REPO.git" 'v*' |
+            sed -nE 's#^([0-9a-f]{40})\trefs/tags/(v[0-9]+\.[0-9]+\.[0-9]+)(\^\{\})?$#\1 \2 \3#p' |
+            awk '{ if ($3 != "" || !($2 in seen)) seen[$2] = $1 } END { for (t in seen) print seen[t], t }' |
+            sort -t' ' -k2,2V | tail -n1)
+          vendored=$(node -p 'require("./test/vendored.json").server.tag')
+          echo "newest $SERVER_REPO release: $tag at $commit; vendored: $vendored"
+          {
+            echo "tag=$tag"
+            echo "commit=$commit"
+            echo "vendored=$vendored"
+          } >>"$GITHUB_OUTPUT"
+
+      - name: Diff its specs with the vendored ones
+        id: specs
+        # Records unchanged, changed or unread (a spec that did not download was not compared).
+        continue-on-error: true
+        env:
+          COMMIT: ${{ steps.release.outputs.commit }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/details"
+          changed=0
+          unread=0
+          for spec in docs/openapi.yaml docs/openapi-v2.yaml; do
+            if ! curl -fsSL --retry 3 --max-time 60 -o "$RUNNER_TEMP/upstream.yaml" \
+              "https://raw.githubusercontent.com/$SERVER_REPO/$COMMIT/$spec"; then
+              echo "::warning::could not fetch $spec at $COMMIT"
+              unread=1
+              continue
+            fi
+            if ! diff -u "$spec" "$RUNNER_TEMP/upstream.yaml" >"$RUNNER_TEMP/details/$(basename "$spec").diff"; then
+              echo "$spec differs from the newest release's"
+              changed=1
+            fi
+          done
+          result=unchanged
+          [ "$changed" = 1 ] && result=changed
+          [ "$unread" = 1 ] && result=unread
+          echo "result=$result" >>"$GITHUB_OUTPUT"
+
+      - name: Pull the newest release's image and pin its digest
+        id: image
+        continue-on-error: true
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          set -euo pipefail
+          version=${TAG#v}
+          for attempt in 1 2 3; do
+            docker pull --quiet "$SERVER_IMAGE:$version" >/dev/null && break
+            [ "$attempt" = 3 ] && exit 1
+            sleep 10
+          done
+          digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$SERVER_IMAGE:$version")
+          digest=${digest#*@}
+          if ! [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::cannot read the digest of $SERVER_IMAGE:$version"
+            exit 1
+          fi
+          echo "image=$SERVER_IMAGE:$version@$digest" >>"$GITHUB_OUTPUT"
+          echo "pinned $SERVER_IMAGE:$version@$digest"
+
+      - name: Run the integration suite against it
+        id: integration
+        if: steps.image.outcome == 'success'
+        continue-on-error: true
+        env:
+          OCTONOMY_HARNESS_IMAGE: ${{ steps.image.outputs.image }}
+        run: |
+          set -euo pipefail
+          make harness-up
+          make test-integration 2>&1 | tee "$RUNNER_TEMP/details/integration.log"
+
+      - name: Re-fetch every vendored file from upstream (make verify-corpus)
+        id: corpus
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          make verify-corpus 2>&1 | tee "$RUNNER_TEMP/details/verify-corpus.log"
+
+      - name: Record the result
+        # Every value is GitHub's own step outcome, the spec step's fixed word, or a release tag, which
+        # matched a pattern; the report job checks each again.
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+          VENDORED: ${{ steps.release.outputs.vendored }}
+          SPECS: ${{ steps.specs.outputs.result }}
+          IMAGE: ${{ steps.image.outcome }}
+          INTEGRATION: ${{ steps.integration.outcome }}
+          CORPUS: ${{ steps.corpus.outcome }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/result" "$RUNNER_TEMP/details"
+          printf 'newest=%s\nvendored=%s\nspecs=%s\nimage=%s\nintegration=%s\ncorpus=%s\n' \
+            "$TAG" "$VENDORED" "$SPECS" "$IMAGE" "$INTEGRATION" "$CORPUS" | tee "$RUNNER_TEMP/result/result.txt"
+
+      - name: Upload the result
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: drift-result
+          path: ${{ runner.temp }}/result/result.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload the details (spec diffs and logs, for a person)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: drift-details
+          path: ${{ runner.temp }}/details
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Print the harness logs
+        if: steps.integration.outcome == 'failure'
+        run: make harness-logs || true
+
+      - name: Remove the harness
+        if: always()
+        run: make harness-down || true
+
+  report:
+    needs: check
+    if: always() && needs.check.result != 'cancelled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Download the result (and nothing else)
+        id: download
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: drift-result
+          path: ${{ runner.temp }}/result
+
+      - name: File or update the drift issue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          DOWNLOADED: ${{ steps.download.outcome }}
+        run: |
+          set -euo pipefail
+          result="$RUNNER_TEMP/result/result.txt"
+          field() { # NAME PATTERN: the field's value, or "unreadable" unless it matches
+            local value
+            value=$(sed -n "s/^$1=//p" "$result" 2>/dev/null | head -n1)
+            [[ $value =~ ^($2)$ ]] && echo "$value" || echo unreadable
+          }
+          version='v[0-9]+\.[0-9]+\.[0-9]+'
+          outcome='success|failure|skipped|cancelled'
+          drift=()
+          if [ "$DOWNLOADED" != success ] || [ ! -f "$result" ]; then
+            drift+=("The check job recorded no result; read the run.")
+          else
+            newest=$(field newest "$version")
+            vendored=$(field vendored "$version")
+            specs=$(field specs 'unchanged|changed|unread')
+            image=$(field image "$outcome")
+            integration=$(field integration "$outcome")
+            corpus=$(field corpus "$outcome")
+            [ "$newest" != "$vendored" ] &&
+              drift+=("The newest server release is \`$newest\`; the SDK targets \`$vendored\`.")
+            [ "$specs" = changed ] && drift+=("The newest release's specs differ from the vendored ones.")
+            [ "$specs" != changed ] && [ "$specs" != unchanged ] &&
+              drift+=("The newest release's specs could not be compared (specs: $specs).")
+            [ "$image" != success ] && drift+=("The newest release's image did not pull (image: $image).")
+            [ "$integration" != success ] && drift+=("The integration suite did not pass against it (integration: $integration).")
+            [ "$corpus" != success ] && drift+=("A vendored file no longer matches its upstream commit (verify-corpus: $corpus).")
+          fi
+          if [ "${#drift[@]}" = 0 ]; then
+            echo "no drift"
+            exit 0
+          fi
+          {
+            echo "The weekly contract-drift check found:"
+            echo
+            printf -- '- %s\n' "${drift[@]}"
+            echo
+            echo "Run: $RUN_URL (its \`drift-details\` artifact holds the spec diffs and logs)."
+            echo "To act on it, target the release as AGENTS.md says (\"To target a new server release\")."
+          } >"$RUNNER_TEMP/body.md"
+          title="Contract drift with the Octonomy server"
+          open=$(gh issue list --state open --search "in:title \"$title\"" --json number,title \
+            --jq "[.[] | select(.title == \"$title\")][0].number // empty")
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --body-file "$RUNNER_TEMP/body.md"
+            echo "commented on #$open"
+          else
+            gh issue create --title "$title" --body-file "$RUNNER_TEMP/body.md"
+          fi
+          exit 1

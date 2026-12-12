@@ -1,0 +1,8 @@
+{
+  "name": "octonomy-js-proxy-check",
+  "private": true,
+  "description": "The one dependency of the guide's proxy recipe, pinned exactly; scripts/proxy-check/check.mjs installs it outside the checkout.",
+  "dependencies": {
+    "undici": "8.14.1"
+  }
+}

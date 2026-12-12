@@ -6,6 +6,7 @@ import { parse } from "yaml";
 import type { RequestOptions } from "../src";
 import { captured, isSourced, vendored } from "./corpus";
 import {
+  completed,
   expectCapturedRequest,
   type Fixture,
   fakeFetch,
@@ -179,9 +180,69 @@ describe("the sources of a 2xx reply (ENG-24, ENG-47)", () => {
     expect(isSourced(malformed("no envelope", { status: 200, body: {} }))).toBe(true);
   });
 
-  it("refuses a vector whose body the vector runner builds", () => {
-    expect(() => vector("nesting-at-the-limit")).toThrow("builds its body");
-    expect(() => vector("body-at-the-ceiling")).toThrow("builds its body");
+  it("builds a nested vector body: depth `[` then depth `]` in place of the placeholder", () => {
+    const text = vector("nesting-at-the-limit").text ?? "";
+
+    expect(text).not.toContain("@NEST@");
+    expect(text).toBe(
+      `{"data":{"id":"t-1","metadata":{"deep":${"[".repeat(9997)}${"]".repeat(9997)}}}}`,
+    );
+  });
+
+  it("builds a padded vector body: spaces up to exactly pad_to_bytes", () => {
+    const text = vector("body-at-the-ceiling").text ?? "";
+
+    expect(Buffer.byteLength(text)).toBe(33554432);
+    expect(text.trimEnd()).toBe('{"data":{"id":"t-1","slug":"summer-sale"}}');
+  });
+
+  it("completes a vector's rows from a capture without changing a field the vector sets", () => {
+    const model = fixture("v2/tags/get");
+    const page = fixture("v2/tags/list");
+    const reply = completed("list-page", model, page);
+    const body = JSON.parse(reply.text ?? "") as {
+      data: Record<string, unknown>[];
+      pagination: Record<string, unknown>;
+    };
+    const row = (model.response.body as { data: Record<string, unknown> }).data;
+
+    expect(isSourced(reply)).toBe(true);
+    expect(reply.source).toBe(
+      "vector list-page completed from fixture v2/tags/get and v2/tags/list",
+    );
+    expect(body.data.map((r) => [r.id, r.slug])).toEqual([
+      ["t-1", "a"],
+      ["t-2", "b"],
+    ]);
+    expect(body.data[0]).toEqual({ ...row, id: "t-1", slug: "a" });
+    expect(body.pagination).toEqual({
+      ...(page.response.body as { pagination: Record<string, unknown> }).pagination,
+      limit: 50,
+      offset: 0,
+      count: 2,
+      next: null,
+    });
+  });
+
+  it("keeps a completed vector's nesting and an identity of only whitespace", () => {
+    const nested = completed("nesting-at-the-limit", fixture("v2/tags/get")).text ?? "";
+    const blank = JSON.parse(
+      completed("single-resource-id-whitespace", fixture("v1/tags/get")).text ?? "",
+    );
+
+    expect(nested).toContain(`"deep":${"[".repeat(9997)}${"]".repeat(9997)}`);
+    expect(blank.data.id).toBe("   ");
+  });
+
+  it("refuses to complete a vector that pins a defect, which filling would erase", () => {
+    const model = fixture("v2/tags/get");
+
+    expect(() => completed("single-resource-data-empty-object", model)).toThrow(
+      'vector single-resource-data-empty-object pins "not_a_resource", not ok',
+    );
+    expect(() => completed("list-pagination-null", model, fixture("v2/tags/list"))).toThrow(
+      "not ok",
+    );
   });
 
   it("refuses a vector it does not have", () => {

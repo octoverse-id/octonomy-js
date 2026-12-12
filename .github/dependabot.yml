@@ -24,6 +24,19 @@ updates:
           - "minor"
           - "patch"
 
+  # The guide's proxy recipe pins undici exactly (scripts/proxy-check, ENG-52). The guide installs
+  # undici@8 and states its Node floor, so a major moves by hand with both.
+  - package-ecosystem: "npm"
+    directory: "/scripts/proxy-check"
+    schedule:
+      interval: "weekly"
+    labels:
+      - "dependencies"
+    ignore:
+      - dependency-name: "undici"
+        update-types:
+          - "version-update:semver-major"
+
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:

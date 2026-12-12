@@ -3,8 +3,9 @@ import { readFileSync } from "node:fs";
 // The only sources of a 2xx reply in a test (ENG-24, ENG-47). A success body a
 // test author writes by hand agrees with its author instead of with the server;
 // that is how octonomy-js#49 shipped. So the fake fetch answers a 2xx only with
-// a Reply built here, from a captured fixture, a behavior vector, a fixture
-// with one recorded change, or a named shape no conforming server can send.
+// a Reply built here, from a captured fixture, a behavior vector (as written,
+// or with its rows completed from a captured fixture), a fixture with one
+// recorded change, or a named shape no conforming server can send.
 
 /** A request/response pair captured from a real server (test/fixtures/README.md). */
 export interface Fixture {
@@ -97,18 +98,16 @@ interface ResponseVector {
   name: string;
   status: number;
   body: string;
-  nest?: unknown;
-  pad_to_bytes?: unknown;
+  /** Replace `placeholder` (once in the body) with `depth` `[` then `depth` `]`. */
+  nest?: { placeholder: string; depth: number };
+  /** Append ASCII spaces until the body is exactly this many bytes. */
+  pad_to_bytes?: number;
+  outcome: { reason: string };
 }
 
 let vectors: ResponseVector[] | null = null;
 
-/**
- * The body and status of one of octonomy-go's sha-pinned behavior vectors
- * (test/vectors/behavior_vectors.json), by name. Vectors whose body is built
- * (`nest`, `pad_to_bytes`) are for the vector runner, not this.
- */
-export function vector(name: string): Reply {
+function responseVector(name: string): ResponseVector {
   if (vectors === null) {
     const file = new URL("./vectors/behavior_vectors.json", import.meta.url);
     vectors = (JSON.parse(readFileSync(file, "utf8")) as { response: ResponseVector[] }).response;
@@ -117,14 +116,77 @@ export function vector(name: string): Reply {
   if (found === undefined) {
     throw new Error(`no response vector named "${name}"`);
   }
-  if (found.nest !== undefined || found.pad_to_bytes !== undefined) {
-    throw new Error(`vector "${name}" builds its body; run it through the vector runner`);
+  return found;
+}
+
+/** A vector's body text, built as octonomy-go's testdata/README.md says; null for none. */
+function vectorText(found: ResponseVector, body: string): string | null {
+  let text = body;
+  if (found.nest !== undefined) {
+    const { placeholder, depth } = found.nest;
+    text = text.replace(placeholder, "[".repeat(depth) + "]".repeat(depth));
   }
+  if (found.pad_to_bytes !== undefined) {
+    text += " ".repeat(Math.max(0, found.pad_to_bytes - Buffer.byteLength(text)));
+  }
+  return text === "" ? null : text;
+}
+
+/**
+ * The body and status of one of octonomy-go's sha-pinned behavior vectors
+ * (test/vectors/behavior_vectors.json), by name, with a `nest` or
+ * `pad_to_bytes` body built.
+ */
+export function vector(name: string): Reply {
+  const found = responseVector(name);
   return reply(
     `vector ${name}`,
     found.status,
     { "Content-Type": "application/json" },
-    found.body === "" ? null : found.body,
+    vectorText(found, found.body),
+  );
+}
+
+/**
+ * A success vector whose resources are completed from a capture: each resource
+ * (`data`, or each row of a list's `data`) takes the captured model's fields it
+ * lacks, and a list's `pagination` the captured page's. A field the vector sets
+ * is never changed. The SDK decodes strictly, so the vectors' bare `{id, slug}`
+ * rows fail it on the fields they leave out; completed, they test the rule each
+ * vector pins (an identity kept verbatim, a page's rows in order). Only for a
+ * vector whose outcome is `ok`: filling a defective one would erase its defect,
+ * so that throws.
+ */
+export function completed(name: string, model: Fixture, page?: Fixture): Reply {
+  const found = responseVector(name);
+  if (found.outcome.reason !== "ok") {
+    throw new Error(
+      `vector ${name} pins "${found.outcome.reason}", not ok; completing it would erase that`,
+    );
+  }
+  // A `nest` placeholder is not JSON: a string stands in for it while parsing.
+  const placeholder = found.nest?.placeholder;
+  const sentinel = placeholder === undefined ? "" : JSON.stringify(placeholder);
+  const source = placeholder === undefined ? found.body : found.body.replace(placeholder, sentinel);
+  const parsed = JSON.parse(source) as { data: unknown; pagination?: Record<string, unknown> };
+  const row = (model.response.body as { data: Record<string, unknown> }).data;
+  const fill = (resource: unknown): unknown =>
+    typeof resource === "object" && resource !== null && !Array.isArray(resource)
+      ? { ...row, ...resource }
+      : resource;
+  parsed.data = Array.isArray(parsed.data) ? parsed.data.map(fill) : fill(parsed.data);
+  if (page !== undefined && parsed.pagination !== undefined) {
+    const captured = (page.response.body as { pagination: Record<string, unknown> }).pagination;
+    parsed.pagination = { ...captured, ...parsed.pagination };
+  }
+  let text = JSON.stringify(parsed);
+  if (placeholder !== undefined) text = text.replace(sentinel, placeholder);
+  const from = page === undefined ? model.name : `${model.name} and ${page.name}`;
+  return reply(
+    `vector ${name} completed from fixture ${from}`,
+    found.status,
+    { "Content-Type": "application/json" },
+    vectorText(found, text),
   );
 }
 

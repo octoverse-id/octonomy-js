@@ -3,6 +3,7 @@ import { type FetchLike, Octonomy, type OctonomyConfig } from "../src";
 import { type Fixture, isSourced, type Reply } from "./corpus";
 
 export {
+  completed,
   describeMutation,
   type Fixture,
   fixture,

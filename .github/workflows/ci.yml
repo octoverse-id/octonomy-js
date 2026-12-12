@@ -45,12 +45,8 @@ jobs:
         run: npm ci --ignore-scripts
       - name: Lint + format (Biome)
         run: npx biome ci .
-      - name: Typecheck
-        run: npm run typecheck
       - name: Build, pack one tarball and check it
         run: make package-check
-      - name: Type-check the README and guide snippets against the build, and check their links
-        run: npx tsx scripts/check-docs.ts
 
   # A release PR (release/<version>, docs/release.md) must already pass the checks publish.yml
   # runs on its tag, so a bad one fails here rather than burning the version.
@@ -73,6 +69,9 @@ jobs:
           ./scripts/version-check.sh "$version"
           ./scripts/check-promotion.sh "$version" HEAD
 
+  # `make check` from a clean checkout, the gate a contributor runs before pushing (ENG-52): lint,
+  # typecheck, the tests (with octonomy-go's behavior vectors), then a build and the README and guide
+  # snippets type-checked against it, with their links. A broken snippet fails here.
   test:
     runs-on: ubuntu-latest
     strategy:
@@ -90,8 +89,65 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci --ignore-scripts
-      - name: Run tests
-        run: npm run test
+      - name: make check (lint, typecheck, tests, build, snippets and links)
+        run: make check
+
+  # The packed tarball on the engines floor, Node 22.0.0, with no dev tooling: install it into an
+  # empty project outside the checkout, import and require it, and make one request (ENG-14). The
+  # build tools need a later 22, so it packs first and switches Node after.
+  floor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node 22 to build
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install dependencies, build and pack
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts
+          npm run build
+          mkdir -p "$RUNNER_TEMP/pack"
+          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/pack"
+      - name: Set up Node 22.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22.0.0"
+      - name: Install the tarball on Node 22.0.0 and make one request
+        run: |
+          set -euo pipefail
+          node --version
+          node scripts/floor-check.mjs "$RUNNER_TEMP"/pack/*.tgz
+
+  # The guide's proxy recipe as written, through a local forward proxy, on undici 8's floor and the
+  # latest 24 (DX-17, ENG-52). undici is pinned by scripts/proxy-check's lockfile and every install
+  # skips lifecycle scripts. It fails if any request reaches the server without the proxy, and a
+  # control run without the dispatcher proves that check bites.
+  proxy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ["22.19.0", "24"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node ${{ matrix.node-version }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+      - name: Run the guide's proxy recipe through a local forward proxy
+        run: make proxy-check
 
   # The SDK against a real Octonomy 3.2.2 (scripts/octonomy-harness.sh): the integration suite, then
   # the quickstart through the dev server, cold and warm. Both images are pinned by digest; the boot

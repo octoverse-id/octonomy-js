@@ -131,10 +131,14 @@ stays a faithful, ergonomic client.
   path, auth headers (`Authorization`, `X-Tenant-ID`), query params, and JSON body; assert the decoded
   model / `Page` on the response side.
 - Every 2xx reply comes from `test/corpus.ts`: `replay(fixture(name))` (captured from a real
-  server), `vector(name)` (octonomy-go's behavior vectors), `mutated(fixture, change)` (one recorded
-  change, for decoder tests) or `malformed(label, ...)` (a named shape no conforming server sends).
+  server), `vector(name)` (octonomy-go's behavior vectors), `completed(name, model, page?)` (a
+  sparse success vector filled from a capture), `mutated(fixture, change)` (one recorded change, for
+  decoder tests) or `malformed(label, ...)` (a named shape no conforming server sends).
   The fake `fetch` refuses any other 2xx, so never hand-write a success body. Check a request against
   its capture with `expectCapturedRequest()`. See `test/fixtures/README.md`.
+- `test/behavior-vectors.test.ts` runs every octonomy-go behavior vector and holds the outcome to its
+  row in `test/behavior-vectors.table.ts` (adopt, strict, diverge with the plan decision, or n/a). A
+  new vendored vector needs a row; never mark a divergence adopt.
 - Never edit a vendored file (`test/fixtures/`, `test/vectors/`, the specs): `test/corpus.test.ts`
   pins each to its sha256 in `test/vendored.json`, and `make verify-corpus` re-fetches each from its
   upstream commit.
@@ -155,7 +159,8 @@ stays a faithful, ergonomic client.
 - Run `make check` before pushing and `make release-check` before a release. A change to what the
   package ships, to `publish.yml` or to a release script also runs `make package-check`,
   `make release-tooling-check`, `make actionlint` and `make shellcheck`; each release script's documented exit codes
-  are tested in `scripts/release-tooling-test.sh`.
+  are tested in `scripts/release-tooling-test.sh`. A change to the README quickstart, the guide's
+  proxy recipe or the engines floor also runs `make smoke`, `make proxy-check` or `make floor-check`.
 - Keep the README quickstart, `examples/quickstart.ts`, and `package.json`/`Makefile` scripts current
   with the public API. Each topic has one home: the README links to `docs/guide.md` for walkthroughs
   and to `docs/api.md` for reference. `make check` type-checks every `ts`/`js` block in the README and
