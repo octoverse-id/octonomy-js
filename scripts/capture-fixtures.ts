@@ -415,6 +415,24 @@ async function capture(c: Capture): Promise<void> {
     path: "/api/v2/tag-assignments/bulk-assign",
     body: { ...resource, resource_id: "js-capture-bulk", tag_ids: [id, randomUUID()] },
   });
+
+  // resources.replaceTags naming no tags removes every tag the resource has in
+  // the application and the request's namespace (replace_resource_tags). The
+  // probe tag is assigned first, so the capture shows one removal.
+  await c.call({
+    name: null,
+    expect: 201,
+    method: "POST",
+    path: "/api/v2/tag-assignments",
+    body: { ...resource, tag_id: id, resource_id: "js-capture-replace" },
+  });
+  await c.call({
+    name: "v2/resources/replace-empty",
+    expect: 200,
+    method: "POST",
+    path: "/api/v2/resources/product/js-capture-replace/tags",
+    body: { application_id: app, tag_ids: [] },
+  });
 }
 
 function write(c: Capture): number {

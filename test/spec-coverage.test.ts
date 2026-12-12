@@ -12,9 +12,6 @@ import { OPERATIONS } from "../src/operations";
 
 /** Spec operations no SDK method implements yet, with the PR that adds each. */
 const PENDING: Record<string, string> = {
-  "GET /resources/{resource_type}/{resource_id}/tags": "PR 4",
-  "POST /resources/{resource_type}/{resource_id}/tags": "PR 4",
-  "GET /tags/{tag_id}/resources": "PR 4",
   "GET /audit-logs": "PR 5",
   "GET /tags/{tag_id}/audit-logs": "PR 5",
   "GET /resources/{resource_type}/{resource_id}/audit-logs": "PR 5",
@@ -275,6 +272,20 @@ describe("spec coverage (decision 12, ENG-47)", () => {
   });
 });
 
+describe("operation entries", () => {
+  // A write's unknown-outcome message tells the caller to run its reread, so
+  // the reread must name a method the client has (DX-15).
+  it("name a real method in every reread", () => {
+    const names = new Set(OPERATIONS.map((entry) => entry.name));
+    const rereads = OPERATIONS.flatMap((entry) =>
+      entry.reread === null ? [] : [[entry.name, entry.reread.split("(")[0]] as const],
+    );
+
+    expect(rereads.length).toBeGreaterThan(0);
+    expect(rereads.filter(([, method]) => !names.has(method ?? ""))).toEqual([]);
+  });
+});
+
 describe("spec coverage catches", () => {
   const tagsCreate = OPERATIONS.find((operation) => operation.name === "tags.create");
   if (tagsCreate === undefined || tagsCreate.fields === null) {
@@ -374,6 +385,9 @@ describe("spec coverage catches", () => {
       "assignments.remove: body tag_id is not in the spec",
       "assignments.bulkAssign: the spec's query application_id is not a field of the entry",
       "assignments.bulkRemove: the spec's query application_id is not a field of the entry",
+      "resources.replaceTags: the spec's query application_id is not a field of the entry",
+      "resources.replaceTags: the spec's required body resource_type is not a field of the entry",
+      "resources.replaceTags: the spec's required body resource_id is not a field of the entry",
     ]);
   });
 });

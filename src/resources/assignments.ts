@@ -170,8 +170,11 @@ const RESOURCE_FIELDS = {
   resourceId: body("resource_id"),
 } as const;
 
-// An assignment's state is read from its resource's tags (DX-15).
-const REREAD = "resources.walkTags(resourceType, resourceId, { applicationId })";
+// An assignment's state is read from its resource's tags (DX-15). The list
+// hides an inactive tag's assignments unless asked, and the writes reach them,
+// so the reread includes them.
+const REREAD =
+  "resources.walkTags(resourceType, resourceId, { applicationId, includeInactive: true })";
 
 /** The /tag-assignments operations. @internal */
 export const ASSIGNMENT_OPERATIONS = {

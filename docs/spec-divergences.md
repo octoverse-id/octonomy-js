@@ -33,7 +33,7 @@ The SDK maps the error by its code, so it is still an `AuthenticationError`.
 | `DELETE /tag-assignments` | no request body | a JSON body: `application_id`, `tag_id`, `resource_type`, `resource_id` | `AssignmentDeleteSerializer(data=request.data)`, `octonomy/assignments/views.py:91`; `v2/tag-assignments/delete.json` |
 | `POST /resources/{resource_type}/{resource_id}/tags` (replace) | `resource_type` and `resource_id` in the body as well as the path | the path's values, which replace any the body sends | `octonomy/assignments/views.py:237`; `v2/resources/replace.json` |
 | `POST /tags`, `POST /vocabularies`, `POST /tag-aliases` | `application_id` in the query and in the body | the body's; in a namespace, a query value is copied into a body that has none, and a global create does not copy it | `create_payload_with_scope`, `octonomy/core/selectors.py:129` |
-| The assignment writes (`POST /tag-assignments`, `DELETE /tag-assignments`, `POST /tag-assignments/bulk-assign`, `POST /tag-assignments/bulk-remove`) | `application_id` in the query and in the body | the body's, which is required; a query value only joins the token's grant check, and nothing copies it | `application_ids_from_request`, `octonomy/core/auth.py:152`; `octonomy/assignments/views.py` |
+| The assignment writes (`POST /tag-assignments`, `DELETE /tag-assignments`, `POST /tag-assignments/bulk-assign`, `POST /tag-assignments/bulk-remove`, `POST /resources/{resource_type}/{resource_id}/tags`) | `application_id` in the query and in the body | the body's, which is required; a query value only joins the token's grant check, and nothing copies it | `application_ids_from_request`, `octonomy/core/auth.py:152`; `octonomy/assignments/views.py` |
 | Every update (`PATCH`) | `application_id` in the query and in the body | the query value scopes the lookup; a body value that differs from the resource's answers 409 `scope_immutable` | `guard_scope_immutable`, `octonomy/core/selectors.py:229` |
 
 ## Inputs
@@ -59,3 +59,6 @@ SDK contradicts. Operations use the spec's path under `/api/{v}`; an input is `q
 | `DELETE /tag-assignments` | `body resource_id` | sent, not in the spec | As for `body application_id`. |
 | `POST /tag-assignments/bulk-assign` | `query application_id` | not exposed | As for `POST /tag-assignments`. |
 | `POST /tag-assignments/bulk-remove` | `query application_id` | not exposed | As for `POST /tag-assignments`. |
+| `POST /resources/{resource_type}/{resource_id}/tags` | `query application_id` | not exposed | As for `POST /tag-assignments`. |
+| `POST /resources/{resource_type}/{resource_id}/tags` | `body resource_type` | not exposed | The path names the resource, and its values replace the body's (see [Requests](#requests)). |
+| `POST /resources/{resource_type}/{resource_id}/tags` | `body resource_id` | not exposed | As for `body resource_type`. |

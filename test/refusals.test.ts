@@ -179,6 +179,8 @@ describe("path segments", () => {
     ["two dots", ".."],
     ["a slash, which the server decodes into a path separator", "a/b"],
     ["a dot-dot path", "../vocabularies"],
+    ["a lone high surrogate, which a URL cannot encode", "a\uD800b"],
+    ["a lone low surrogate", "\uDC00"],
     ["a number", 42],
   ];
 
@@ -193,13 +195,30 @@ describe("path segments", () => {
     ["aliases.get", (o, id) => loose(o.aliases.get.bind(o.aliases))(id)],
     ["aliases.update", (o, id) => loose(o.aliases.update.bind(o.aliases))(id, { name: "x" })],
     ["aliases.delete", (o, id) => loose(o.aliases.delete.bind(o.aliases))(id)],
+    ["tags.listResources", (o, id) => loose(o.tags.listResources.bind(o.tags))(id)],
+    [
+      "resources.listTags (resourceType)",
+      (o, id) =>
+        loose(o.resources.listTags.bind(o.resources))(id, "sku-1", { applicationId: "app" }),
+    ],
+    [
+      "resources.listTags (resourceId)",
+      (o, id) =>
+        loose(o.resources.listTags.bind(o.resources))("product", id, { applicationId: "app" }),
+    ],
+    [
+      "resources.replaceTags (resourceId)",
+      (o, id) =>
+        loose(o.resources.replaceTags.bind(o.resources))("product", id, { applicationId: "app" }),
+    ],
   ];
 
   for (const [name, call] of methods) {
     it.each(values)(`${name} refuses an id that is %s`, async (_label, id) => {
       const { octonomy, calls } = client();
       const error = await refused(call(octonomy, id), "invalid_path_segment", calls);
-      expect(error.operation).toBe(name);
+      // A label may name which segment it tests: "resources.listTags (resourceId)".
+      expect(error.operation).toBe(name.split(" ")[0]);
     });
   }
 });

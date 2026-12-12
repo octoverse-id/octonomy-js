@@ -102,10 +102,15 @@ export function headerValueDefect(value: unknown): string | null {
   return null;
 }
 
+// A high surrogate not followed by a low one, or a low one not preceded by a
+// high one: encodeURIComponent throws a bare URIError on either.
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
 /**
- * What makes a path segment (an id) unsafe, or null. Either way the request,
- * with the caller's credentials, would reach a different endpoint than the
- * call names:
+ * What makes a path segment (an id) unsafe, or null. A lone UTF-16 surrogate
+ * cannot be percent-encoded, so `encodeURIComponent` would throw an untyped
+ * URIError. Otherwise the request, with the caller's credentials, would reach
+ * a different endpoint than the call names:
  * - the WHATWG URL parser collapses "." and ".." segments, even
  *   percent-encoded;
  * - the server decodes an encoded "/" (`%2F`) into a path separator: on
@@ -118,6 +123,12 @@ export function pathSegmentDefect(name: string, value: string): Defect | null {
     return {
       problem: `\`${name}\` is ${shown}, which would change the request path.`,
       fix: `pass the ${name} of an existing resource.`,
+    };
+  }
+  if (LONE_SURROGATE.test(value)) {
+    return {
+      problem: `\`${name}\` holds a lone UTF-16 surrogate, which a URL cannot encode.`,
+      fix: `pass the ${name} as well-formed text.`,
     };
   }
   if (value.includes("/")) {

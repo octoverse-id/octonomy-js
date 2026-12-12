@@ -207,10 +207,11 @@ as `startOffset` to resume. [`docs/api.md`](docs/api.md#walking-every-page) has 
 | Resource | Status |
 | -------- | ------ |
 | Vocabularies (`client.vocabularies`) | ✅ create / get / list / walk / update / delete |
-| Tags (`client.tags`) | ✅ create / get / list / walk / update / delete, listAliases / walkAliases, resolve |
+| Tags (`client.tags`) | ✅ create / get / list / walk / update / delete, listAliases / walkAliases, listResources / walkResources, resolve |
 | Tag aliases (`client.aliases`) | ✅ create / get / list / walk / update / delete |
 | Assignments (`client.assignments`) | ✅ create / remove / bulkAssign / bulkRemove |
-| Resource tags, audit logs, health | 🚧 see [`docs/roadmap.md`](docs/roadmap.md) |
+| Resource tags (`client.resources`) | ✅ listTags / walkTags / replaceTags |
+| Audit logs, health | 🚧 see [`docs/roadmap.md`](docs/roadmap.md) |
 
 ## Common commands
 

@@ -69,6 +69,14 @@ export type {
 } from "./resources/assignments";
 export { AssignmentService } from "./resources/assignments";
 export type {
+  ResourceTag,
+  ResourceTagsListParams,
+  ResourceTagsReplaceParams,
+  ResourceTagsReplaceResult,
+  ResourceTagsWalkParams,
+} from "./resources/resources";
+export { ResourceService } from "./resources/resources";
+export type {
   ResolutionScope,
   Tag,
   TagAliasesListParams,
@@ -79,6 +87,9 @@ export type {
   TagListParams,
   TagResolution,
   TagResolveParams,
+  TagResource,
+  TagResourcesListParams,
+  TagResourcesWalkParams,
   TagUpdateParams,
   TagWalkParams,
 } from "./resources/tags";

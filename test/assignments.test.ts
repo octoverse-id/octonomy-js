@@ -183,7 +183,7 @@ describe("assignments.create", () => {
     expect(error.message).toContain("this operation answers 200 or 201");
     expect(error.sideEffects).toBe("unknown");
     expect(error.message).toContain(
-      "resources.walkTags(resourceType, resourceId, { applicationId })",
+      "resources.walkTags(resourceType, resourceId, { applicationId, includeInactive: true })",
     );
   });
 
