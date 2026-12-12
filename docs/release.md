@@ -215,6 +215,16 @@ defect.
   identifies the tarball.
 - **`stage` rerun while the version is staged:** `npm stage publish` refuses a version that is
   already staged, so nothing changes. Continue with the existing stage.
+- **`stage` fails with `E401` ("your authentication token seems to be invalid") before anything
+  is staged:**
+  - npm's token exchange refused the run's OIDC claims, so npm fell back to the placeholder token
+    `setup-node` writes. That means the package's trusted publisher doesn't match the run.
+  - Check it on npmjs.com against owner action 3: GitHub Actions, `octoverse-id`, `octonomy-js`,
+    `publish.yml` (the file name only) and environment `npm`, with staged publishing allowed. Then
+    rerun the `stage` job of the same publish run.
+  - The tag is not burned. The signed provenance statement the failed attempt logged on sigstore
+    is harmless.
+  - This happened on `1.0.0-alpha.1`.
 - **Verify rerun:** safe. The `github-release` job finds an existing release and stops.
 
 ## Rehearsing a release
@@ -354,7 +364,7 @@ When a second maintainer exists:
 
 | Version | Date | Publish run | Stage id | Provenance | Notes |
 | ------- | ---- | ----------- | -------- | ---------- | ----- |
-| | | | | | |
+| `1.0.0-alpha.1` | 2026-12-12 | [48975954813](https://github.com/octoverse-id/octonomy-js/actions/runs/48975954813) (stage on attempt 2); verify [48977713072](https://github.com/octoverse-id/octonomy-js/actions/runs/48977713072) | `a3a66eaf-aa0f-4bef-886b-aaa1e557facd` | SLSA v1, built by `publish.yml` at `refs/tags/v1.0.0-alpha.1`, commit `4c2507f`; the subject's sha512 is the tarball's | Published on `next`, with `latest` still on `0.0.0`. Integrity `sha512-yDpzA0pOE9SiGUBJdTEwaZ/hPe6VN3B6NSQYB1wIOcYj0vXSitErLXB43ni49qKv8y29jEsTADaFNk1CQxkYYg==`. Stage attempt 1 failed with `E401` because the trusted publisher didn't match ([Re-runs](#re-runs)). Smoke passed before approval ([48977036584](https://github.com/octoverse-id/octonomy-js/actions/runs/48977036584)) and after it ([48977806882](https://github.com/octoverse-id/octonomy-js/actions/runs/48977806882)). The placeholder is re-deprecated to point at `@next`. |
 
 ## Server contract changes
 
