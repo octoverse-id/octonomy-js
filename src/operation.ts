@@ -14,7 +14,7 @@
  */
 
 import type { Raw } from "./decode";
-import { refusalDocsUrl } from "./error-table";
+import { refusalDocsUrl, walkInterruptedFor } from "./error-table";
 import { OctonomyUsageError, type UsageErrorReason } from "./errors";
 import {
   encodeJson,
@@ -25,7 +25,7 @@ import {
   pathSegmentDefect,
   typeOf,
 } from "./guards";
-import type { Page } from "./pagination";
+import { MAX_PAGE_SIZE, type Page, walkPages } from "./pagination";
 import { type Namespace, REQUEST_OPTION_KEYS } from "./request";
 import type { PreparedRequest, Transport } from "./transport";
 
@@ -73,6 +73,14 @@ export function one<T>(decode: Decode<T>): Reader<T> {
 /** A list under `{data, pagination}`. */
 export function many<T>(decode: Decode<T>): Reader<Page<T>> {
   return (transport, request) => transport.many(request, decode);
+}
+
+/**
+ * A page of a walk: a list under `{data, pagination}` that must be at the
+ * offset the request asked for (CEO-SR17).
+ */
+export function pages<T>(decode: Decode<T>): Reader<Page<T>> {
+  return (transport, request) => transport.many(request, decode, true);
 }
 
 /** A 204 No Content. */
@@ -194,6 +202,43 @@ export class Caller {
   ): Promise<R> {
     const request = this.prepare(op, declared, all);
     return op.read(this.#transport, request);
+  }
+
+  /**
+   * Start a walk over an entry whose params map `pageSize` to `limit` and
+   * `startOffset` to `offset` (decision 6, ENG-53). The params and the
+   * namespace are copied now, so changing them mid-walk has no effect; the
+   * `signal` stays live. Nothing is checked or sent until the first `next()`,
+   * which rejects with the OctonomyUsageError the call earns.
+   */
+  walk<T>(
+    op: Operation<Page<T>>,
+    declared: readonly [unknown, unknown],
+    all: ArrayLike<unknown>,
+  ): AsyncIterableIterator<T> {
+    const [params, options] = declared;
+    return this.#walk(op, copyParams(params), copyOptions(options), Array.from(all));
+  }
+
+  async *#walk<T>(
+    op: Operation<Page<T>>,
+    params: unknown,
+    options: unknown,
+    all: readonly unknown[],
+  ): AsyncGenerator<T, void, undefined> {
+    this.prepare(op, [params, options], all);
+    const filters = isPlainObject(params) ? params : {};
+    const pageSize = walkCount(op, filters, "pageSize", 1) ?? MAX_PAGE_SIZE;
+    const startOffset = walkCount(op, filters, "startOffset", 0) ?? 0;
+    const signal = isPlainObject(options) && isAbortSignal(options.signal) ? options.signal : null;
+    const request = (offset: number): PreparedRequest =>
+      this.prepare(op, [{ ...filters, pageSize, startOffset: offset }, options], all);
+    yield* walkPages<T>({
+      startOffset,
+      page: (offset) => op.read(this.#transport, request(offset)),
+      aborted: (offset) => (signal?.aborted ? this.#transport.abortedError(request(offset)) : null),
+      interrupted: (offset, cause) => walkInterruptedFor(op.name, offset, cause),
+    });
   }
 
   /** Check a call's arguments and build its request; throws OctonomyUsageError. */
@@ -434,6 +479,48 @@ export class Caller {
     request.headers["X-Namespace-Type"] = type;
     request.headers["X-Namespace-ID"] = id;
   }
+}
+
+/** A shallow copy of a params object, so a walk keeps the filters it was called with. */
+function copyParams(params: unknown): unknown {
+  return isPlainObject(params) ? { ...params } : params;
+}
+
+/** A copy of an options object and its namespace; the signal is kept, not copied. */
+function copyOptions(options: unknown): unknown {
+  if (!isPlainObject(options)) {
+    return options;
+  }
+  const copy = { ...options };
+  if (isPlainObject(copy.namespace)) {
+    copy.namespace = { ...copy.namespace };
+  }
+  return copy;
+}
+
+/** A walk's `pageSize` or `startOffset`: a safe integer from `min`, or undefined when unset. */
+function walkCount(
+  op: Operation<unknown>,
+  params: Record<string, unknown>,
+  key: "pageSize" | "startOffset",
+  min: 0 | 1,
+): number | undefined {
+  const value = params[key];
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < min) {
+    const shown = typeof value === "number" ? String(value) : typeOf(value);
+    throw usage(
+      op,
+      "invalid_param_value",
+      `\`${key}\` is ${shown}; it must be a whole number from ${min}.`,
+      key === "pageSize"
+        ? `pass \`pageSize\` as a whole number from 1; the server serves at most ${MAX_PAGE_SIZE} items a page.`
+        : "pass `startOffset` as a whole number from 0, such as an interrupted walk's `reachedOffset`.",
+    );
+  }
+  return value;
 }
 
 /** The operation's re-read call with its path segments filled in, e.g. `tags.get("tag_1")`. */

@@ -20,7 +20,7 @@ file and changing the types, the operation entries and the mapper.
 | `src/redact.ts` | The allowlists of platform error names and codes a transport error may copy from an underlying failure, and the token scrub every retained error string passes through; `@internal`. |
 | `src/errors.ts` | `OctonomyError` base (brand-checked `instanceof`); `ApiError` and its subclasses; `OctonomyConfigError`, `OctonomyUsageError`, `OctonomyTransportError`, `OctonomyMalformedResponseError`, `OctonomyWalkInterruptedError`; `RequestContext`; `isApiError`; `ErrorCode`. |
 | `src/error-table.ts` | The code table (class, Fix, retry policy, docs anchor per server code and SDK reason) and the builders that turn a failed request into its error; `docs/errors.md` is rendered from it; `@internal`. |
-| `src/pagination.ts` | `Page<T>`, `Pagination`, `ListOptions`, and `decodePagination`, the strict pagination decoder. |
+| `src/pagination.ts` | `Page<T>`, `Pagination`, `ListOptions`, `WalkOptions`, `decodePagination` (the strict pagination decoder) and `walkPages`, the one paging loop behind every `walk()`. |
 | `src/decode.ts` | `Raw`, the per-field readers every `fromApi` uses (`string`, `nullableString`, `omittableString`, `namespace`, `bool`, `count`, `object`, `date`, `openEnum`), each throwing a `DecodeFailure` that names the field's path; the RFC 3339 timestamp parser; `OpenEnum<T>`; `@internal`. |
 | `src/resources/*.ts` | One per resource: the model type, `*Params` input types, the `fromApi` mapper, the operation entries, and the `*Service` class. |
 | `src/internal.ts` | `isRecord`, the plain-object check; `@internal`. |
@@ -63,6 +63,13 @@ file and changing the types, the operation entries and the mapper.
    `redirect` or `fetch_threw`; it copies only an allowlisted error name and code from the failure
    and never chains it, since the failure can hold the `Authorization` header. No transport method
    hands a service the raw body, so a service cannot skip the envelope check (#49).
+5. A `walk()` goes through `Caller.walk()`, which copies the params and the namespace at the call and
+   checks them on the first `next()`. `walkPages()` (`src/pagination.ts`) then requests one page at a
+   time through the walk's entry, whose `pages()` reader is `many()` plus a check that the page sits
+   at the offset asked for (`offset_mismatch` otherwise). It yields the items, checks the caller's
+   `signal` before each one, advances by the items received, and stops at an empty page or a null
+   `next`, which it never requests. A later page's failure other than an abort is wrapped in
+   `OctonomyWalkInterruptedError` with the offset to resume from.
 
 ```
 caller ─▶ service.method ─▶ Caller.call ─▶ Transport.one/many/none ─▶ fetch ─▶ Octonomy /api/v2
@@ -112,10 +119,14 @@ A v1 client refuses a namespace (and `includeGlobal`) rather than send headers a
 
 To add a resource, follow `src/resources/tags.ts`:
 
-1. Read the matching schema(s) in `docs/openapi.yaml`.
+1. Read the matching schema(s) in `docs/openapi-v2.yaml` and the rows of
+   `docs/spec-divergences.md` that name the endpoint.
 2. Add the model interface, `*Params` types, the `fromApi` mapper, an operation entry per endpoint
-   (listed in `src/operations.ts`), and a `*Service` class whose methods call `Caller.call()`.
-3. Wire a property onto `Octonomy` and re-export from `src/index.ts`.
-4. Add `makeClient`-based Vitest tests that replay captured fixtures, and a CHANGELOG entry.
+   (listed in `src/operations.ts`) plus a walk entry beside each list, and a `*Service` class whose
+   methods call `Caller.call()` (`Caller.walk()` for a walk).
+3. Wire a property onto `Octonomy` and re-export from `src/index.ts`; remove the endpoints from
+   `PENDING` in `test/spec-coverage.test.ts`.
+4. Add `makeClient`-based Vitest tests that replay captured fixtures, regenerate
+   `docs/public-api.md`, update `docs/api.md`'s tables, and add a CHANGELOG entry.
 
 See [roadmap.md](roadmap.md) for the queued resources.

@@ -45,7 +45,7 @@ export type {
   FetchLikeResponse,
 } from "./fetch";
 export type { ApiVersion } from "./operation";
-export type { ListOptions, Page, Pagination } from "./pagination";
+export type { ListOptions, Page, Pagination, WalkOptions } from "./pagination";
 export type { Namespace, RequestOptions } from "./request";
 export type {
   Tag,
@@ -54,6 +54,7 @@ export type {
   TagGetParams,
   TagListParams,
   TagUpdateParams,
+  TagWalkParams,
 } from "./resources/tags";
 export { TagService } from "./resources/tags";
 export type {
@@ -63,6 +64,7 @@ export type {
   VocabularyGetParams,
   VocabularyListParams,
   VocabularyUpdateParams,
+  VocabularyWalkParams,
 } from "./resources/vocabularies";
 export { VocabularyService } from "./resources/vocabularies";
 

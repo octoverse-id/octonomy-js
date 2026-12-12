@@ -1,0 +1,425 @@
+# Public API
+
+The declarations the TypeScript compiler emits for every export of `src/index.ts`, without
+comments and sorted by name. `test/api-report.test.ts` regenerates this page and fails when it
+differs: after an intended change to the exported surface, run
+`npx vitest run test/api-report.test.ts -u` and review the diff as part of the change.
+
+```ts
+export declare class AmbiguousResolutionError extends ApiError {
+    constructor(message: string, fields: ApiErrorFields);
+}
+
+export declare class ApiError extends OctonomyError {
+    readonly statusCode: number;
+    readonly code: string;
+    readonly serverMessage: string | null;
+    readonly details: Record<string, unknown>;
+    readonly requestId: string | null;
+    readonly context: RequestContext;
+    readonly sideEffects: SideEffects;
+    readonly retryable: boolean;
+    constructor(message: string, fields: ApiErrorFields);
+}
+
+export interface ApiErrorFields extends RequestErrorFields {
+    statusCode: number;
+    code: string;
+    serverMessage: string | null;
+    details: Record<string, unknown>;
+    requestId: string | null;
+}
+
+export type ApiVersion = "v1" | "v2";
+
+export declare class AuthenticationError extends ApiError {
+    constructor(message: string, fields: ApiErrorFields);
+}
+
+export interface ConfigErrorFields extends OctonomyErrorFields {
+    reason: ConfigErrorReason;
+}
+
+export type ConfigErrorReason = "not_an_object" | "missing_value" | "invalid_header_value" | "invalid_base_url" | "invalid_api_version" | "invalid_timeout" | "invalid_fetch" | "no_global_fetch" | "unknown_key" | "retired_key" | "browser_runtime";
+
+export declare class ConflictError extends ApiError {
+    constructor(message: string, fields: ApiErrorFields);
+}
+
+export declare const ErrorCode: {
+    readonly Validation: "validation_error";
+    readonly AuthRequired: "authentication_required";
+    readonly Forbidden: "forbidden";
+    readonly NotFound: "not_found";
+    readonly Conflict: "conflict";
+    readonly TenantMismatch: "tenant_mismatch";
+    readonly ApplicationMismatch: "application_mismatch";
+    readonly InactiveTag: "inactive_tag";
+    readonly ScopeImmutable: "scope_immutable";
+    readonly NamespaceNotSupported: "namespace_not_supported";
+    readonly NamespaceInvalid: "namespace_invalid";
+    readonly NamespacedWritesDisabled: "namespaced_writes_disabled";
+    readonly NamespaceApiDisabled: "namespace_api_disabled";
+    readonly AmbiguousResolution: "ambiguous_resolution";
+};
+
+export type ErrorCodeValue = (typeof ErrorCode)[keyof typeof ErrorCode];
+
+export declare class FeatureDisabledError extends ApiError {
+    constructor(message: string, fields: ApiErrorFields);
+}
+
+export type FetchLike = (input: string, init: FetchLikeInit) => Promise<FetchLikeResponse>;
+
+export interface FetchLikeBody {
+    getReader(): FetchLikeBodyReader;
+}
+
+export interface FetchLikeBodyReader {
+    read(): Promise<FetchLikeReadResult>;
+    cancel(reason?: unknown): Promise<void>;
+    releaseLock(): void;
+}
+
+export interface FetchLikeInit {
+    method: string;
+    headers: Record<string, string>;
+    body?: string;
+    signal: AbortSignal;
+    redirect?: "follow" | "manual" | "error";
+}
+
+export type FetchLikeReadResult = {
+    done: false;
+    value: Uint8Array;
+} | {
+    done: true;
+    value?: Uint8Array | undefined;
+};
+
+export interface FetchLikeResponse {
+    readonly status: number;
+    readonly type: string;
+    readonly headers: {
+        get(name: string): string | null;
+    };
+    readonly body: FetchLikeBody | null;
+}
+
+export declare class ForbiddenError extends ApiError {
+    constructor(message: string, fields: ApiErrorFields);
+}
+
+export interface ListOptions {
+    limit?: number;
+    offset?: number;
+}
+
+export interface MalformedResponseFields extends RequestErrorFields {
+    reason: MalformedResponseReason;
+    statusCode: number;
+    requestId: string | null;
+}
+
+export type MalformedResponseReason = "not_json" | "envelope" | "decode" | "offset_mismatch" | "response_too_large" | "unexpected_delete_response" | "unexpected_status";
+
+export interface Namespace {
+    type: string;
+    id: string;
+}
+
+export declare class NotFoundError extends ApiError {
+    constructor(message: string, fields: ApiErrorFields);
+}
+
+export declare class Octonomy {
+    #private;
+    readonly vocabularies: VocabularyService;
+    readonly tags: TagService;
+    constructor(config: OctonomyConfig);
+    get apiVersion(): ApiVersion;
+}
+
+export interface OctonomyConfig {
+    baseUrl: string;
+    token: string;
+    tenantId: string;
+    apiVersion?: ApiVersion;
+    actorId?: string;
+    timeout?: number;
+    userAgent?: string;
+    fetch?: FetchLike;
+    allowBrowser?: boolean;
+}
+
+export declare class OctonomyConfigError extends OctonomyError {
+    readonly reason: ConfigErrorReason;
+    constructor(message: string, fields: ConfigErrorFields);
+}
+
+export declare class OctonomyError extends Error {
+    readonly fix: string;
+    readonly docsUrl: string;
+    constructor(message: string, fields: OctonomyErrorFields, options?: ErrorOptions);
+    static [Symbol.hasInstance](value: unknown): boolean;
+}
+
+export interface OctonomyErrorFields {
+    fix: string;
+    docsUrl: string;
+}
+
+export declare class OctonomyMalformedResponseError extends OctonomyError {
+    readonly reason: MalformedResponseReason;
+    readonly statusCode: number;
+    readonly requestId: string | null;
+    readonly context: RequestContext;
+    readonly sideEffects: SideEffects;
+    readonly retryable: boolean;
+    constructor(message: string, fields: MalformedResponseFields);
+}
+
+export declare class OctonomyTransportError extends OctonomyError {
+    readonly reason: TransportErrorReason;
+    readonly causeCode: string | null;
+    readonly trace: readonly string[];
+    readonly context: RequestContext;
+    readonly sideEffects: SideEffects;
+    readonly retryable: boolean;
+    constructor(message: string, fields: TransportErrorFields);
+}
+
+export declare class OctonomyUsageError extends OctonomyError {
+    readonly reason: UsageErrorReason;
+    readonly operation: string;
+    readonly sideEffects: "none";
+    readonly retryable: false;
+    constructor(message: string, fields: UsageErrorFields);
+}
+
+export declare class OctonomyWalkInterruptedError extends OctonomyError {
+    readonly reachedOffset: number;
+    readonly cause: OctonomyError;
+    constructor(message: string, fields: WalkInterruptedFields);
+}
+
+export interface Page<T> {
+    data: T[];
+    pagination: Pagination;
+}
+
+export interface Pagination {
+    limit: number;
+    offset: number;
+    count: number;
+    next: string | null;
+    previous: string | null;
+}
+
+export interface RequestContext {
+    readonly apiVersion: ApiVersion | null;
+    readonly method: HttpMethod;
+    readonly path: string;
+    readonly query: Readonly<Record<string, string>>;
+    readonly namespace: Readonly<Namespace> | null;
+    readonly sdkVersion: string;
+    readonly origin: string;
+    readonly requestId: string | null;
+}
+
+export interface RequestErrorFields extends OctonomyErrorFields {
+    context: RequestContext;
+    sideEffects: SideEffects;
+    retryable: boolean;
+}
+
+export interface RequestOptions {
+    actorId?: string;
+    signal?: AbortSignal;
+    namespace?: Namespace;
+    requestId?: string;
+}
+
+export type SideEffects = "none" | "complete" | "unknown";
+
+export interface Tag {
+    id: string;
+    tenantId: string;
+    applicationId: string | null;
+    namespaceType: string | null;
+    namespaceId: string | null;
+    name: string;
+    slug: string;
+    type: string;
+    description: string | null;
+    parentId: string | null;
+    vocabularyId: string | null;
+    metadata: Record<string, unknown>;
+    isActive: boolean;
+    usageCount: number;
+    createdAt: Date;
+    updatedAt: Date;
+}
+
+export interface TagCreateParams {
+    name: string;
+    slug: string;
+    type: string;
+    applicationId?: string | null;
+    description?: string | null;
+    parentId?: string | null;
+    vocabularyId?: string | null;
+    metadata?: Record<string, unknown>;
+    isActive?: boolean;
+}
+
+export interface TagDeleteParams {
+    applicationId?: string;
+}
+
+export interface TagGetParams {
+    applicationId?: string;
+    includeGlobal?: boolean;
+}
+
+export interface TagListParams extends ListOptions {
+    applicationId?: string;
+    includeShared?: boolean;
+    includeGlobal?: boolean;
+    isActive?: boolean;
+    parentId?: string;
+    query?: string;
+    slug?: string;
+    type?: string;
+    vocabularyId?: string;
+}
+
+export declare class TagService {
+    #private;
+    create(params: TagCreateParams, options?: RequestOptions | null): Promise<Tag>;
+    get(id: string, params?: TagGetParams | null, options?: RequestOptions | null): Promise<Tag>;
+    list(params?: TagListParams | null, options?: RequestOptions | null): Promise<Page<Tag>>;
+    walk(params?: TagWalkParams | null, options?: RequestOptions | null): AsyncIterableIterator<Tag>;
+    update(id: string, params: TagUpdateParams, options?: RequestOptions | null): Promise<Tag>;
+    delete(id: string, params?: TagDeleteParams | null, options?: RequestOptions | null): Promise<void>;
+}
+
+export interface TagUpdateParams {
+    name?: string;
+    slug?: string;
+    type?: string;
+    applicationId?: string;
+    description?: string | null;
+    parentId?: string | null;
+    vocabularyId?: string | null;
+    metadata?: Record<string, unknown>;
+    isActive?: boolean;
+}
+
+export interface TagWalkParams extends Omit<TagListParams, "limit" | "offset">, WalkOptions {
+}
+
+export interface TransportErrorFields extends RequestErrorFields {
+    reason: TransportErrorReason;
+    causeCode: string | null;
+    trace: readonly string[];
+}
+
+export type TransportErrorReason = "network" | "timeout" | "aborted" | "redirect" | "fetch_threw";
+
+export declare class UnsupportedApiVersionError extends ApiError {
+    constructor(message: string, fields: ApiErrorFields);
+}
+
+export interface UsageErrorFields extends OctonomyErrorFields {
+    reason: UsageErrorReason;
+    operation: string;
+}
+
+export type UsageErrorReason = "namespace_on_v1" | "include_global_on_v1" | "invalid_namespace" | "invalid_header_value" | "invalid_path_segment" | "missing_argument" | "surplus_argument" | "invalid_slot" | "unknown_key" | "request_option_in_params" | "invalid_param_value" | "unserializable_body";
+
+export declare const VERSION: string;
+
+export declare class ValidationError extends ApiError {
+    constructor(message: string, fields: ApiErrorFields);
+}
+
+export interface Vocabulary {
+    id: string;
+    tenantId: string;
+    applicationId: string | null;
+    namespaceType: string | null;
+    namespaceId: string | null;
+    name: string;
+    slug: string;
+    description: string | null;
+    metadata: Record<string, unknown>;
+    isActive: boolean;
+    createdAt: Date;
+    updatedAt: Date;
+}
+
+export interface VocabularyCreateParams {
+    name: string;
+    slug: string;
+    applicationId?: string | null;
+    description?: string | null;
+    metadata?: Record<string, unknown>;
+    isActive?: boolean;
+}
+
+export interface VocabularyDeleteParams {
+    applicationId?: string;
+}
+
+export interface VocabularyGetParams {
+    applicationId?: string;
+    includeGlobal?: boolean;
+}
+
+export interface VocabularyListParams extends ListOptions {
+    applicationId?: string;
+    includeShared?: boolean;
+    includeGlobal?: boolean;
+    isActive?: boolean;
+    query?: string;
+    slug?: string;
+}
+
+export declare class VocabularyService {
+    #private;
+    create(params: VocabularyCreateParams, options?: RequestOptions | null): Promise<Vocabulary>;
+    get(id: string, params?: VocabularyGetParams | null, options?: RequestOptions | null): Promise<Vocabulary>;
+    list(params?: VocabularyListParams | null, options?: RequestOptions | null): Promise<Page<Vocabulary>>;
+    walk(params?: VocabularyWalkParams | null, options?: RequestOptions | null): AsyncIterableIterator<Vocabulary>;
+    update(id: string, params: VocabularyUpdateParams, options?: RequestOptions | null): Promise<Vocabulary>;
+    delete(id: string, params?: VocabularyDeleteParams | null, options?: RequestOptions | null): Promise<void>;
+}
+
+export interface VocabularyUpdateParams {
+    name?: string;
+    slug?: string;
+    applicationId?: string;
+    description?: string | null;
+    metadata?: Record<string, unknown>;
+    isActive?: boolean;
+}
+
+export interface VocabularyWalkParams extends Omit<VocabularyListParams, "limit" | "offset">, WalkOptions {
+}
+
+export interface WalkInterruptedFields extends OctonomyErrorFields {
+    reachedOffset: number;
+    cause: OctonomyError;
+}
+
+export interface WalkOptions {
+    pageSize?: number;
+    startOffset?: number;
+}
+
+export declare function isApiError(error: unknown): error is ApiError;
+export declare function isApiError<C extends string>(error: unknown, code: C): error is ApiError & {
+    readonly code: C;
+};
+```

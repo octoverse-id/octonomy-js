@@ -188,12 +188,24 @@ const page = await client.tags.list({ type: "label", limit: 50 });
 console.log(page.data.length, "of", page.pagination.count);
 ```
 
+Each list method has a `walk()` beside it that reads every page and yields one item at a time,
+requesting the next page only when it needs it:
+
+```ts
+for await (const tag of client.tags.walk({ type: "label" })) {
+  console.log(tag.slug);
+}
+```
+
+A failure after the first page throws `OctonomyWalkInterruptedError`; pass its `reachedOffset` back
+as `startOffset` to resume. [`docs/api.md`](docs/api.md#walking-every-page) has the details.
+
 ## Implemented resources
 
 | Resource | Status |
 | -------- | ------ |
-| Vocabularies (`client.vocabularies`) | ✅ create / get / list / update / delete |
-| Tags (`client.tags`) | ✅ create / get / list / update / delete |
+| Vocabularies (`client.vocabularies`) | ✅ create / get / list / walk / update / delete |
+| Tags (`client.tags`) | ✅ create / get / list / walk / update / delete |
 | Tag aliases, resolution, assignments (+bulk), resource tags, audit logs, health | 🚧 see [`docs/roadmap.md`](docs/roadmap.md) |
 
 ## Common commands

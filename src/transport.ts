@@ -183,9 +183,10 @@ export class Transport {
    * @throws OctonomyMalformedResponseError with reason `envelope` when `data`
    *   is not an array of non-empty objects or `pagination` is not an object,
    *   and `decode` when a declared field of a row or of `pagination` is
-   *   missing or has the wrong type.
+   *   missing or has the wrong type. With `echoOffset`, also `offset_mismatch`
+   *   when `pagination.offset` differs from the offset the request sent.
    */
-  async many<T>(args: PreparedRequest, decode: Decode<T>): Promise<Page<T>> {
+  async many<T>(args: PreparedRequest, decode: Decode<T>, echoOffset = false): Promise<Page<T>> {
     const received = await this.send(args);
     expectStatus(received, args);
     const decoded = jsonBody(received);
@@ -206,10 +207,30 @@ export class Transport {
       throw malformed(received, "envelope", 'expected a JSON object under "pagination"');
     }
     const version = this.#apiVersion;
-    return decoding(received, () => ({
+    const page = decoding(received, () => ({
       data: rows.map((row, index) => decode(new Raw(row, `data[${index}]`, version))),
       pagination: decodePagination(new Raw(pagination, "pagination", version)),
     }));
+    // A walk advances by offset. A server or proxy that ignores `offset` serves
+    // page one again, and the walk would repeat it forever (CEO-SR17).
+    const sent = Number(args.query.offset ?? "0");
+    if (echoOffset && page.pagination.offset !== sent) {
+      throw malformed(
+        received,
+        "offset_mismatch",
+        `asked for offset ${sent}, but the page is at offset ${page.pagination.offset}`,
+      );
+    }
+    return page;
+  }
+
+  /**
+   * The error a request would reject with if sent now under an aborted
+   * signal: `aborted`, nothing sent. A walk throws it when the caller aborts
+   * between two items it already holds.
+   */
+  abortedError(args: PreparedRequest): OctonomyTransportError {
+    return this.transportError(this.facts(args), { reason: "aborted", preDispatch: true });
   }
 
   /**
