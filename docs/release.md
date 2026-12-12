@@ -76,8 +76,9 @@ Then, in the same PR:
 
 A stable release that follows a release candidate changes **only** release metadata since the last
 rc: the version fields of `package.json` and `package-lock.json`, `src/version.ts`, `CHANGELOG.md`,
-the README install line and the tag the README's links are pinned to. Smoke and the approval ran against the rc, so any other change would
-reach `latest` untested. Ship a fix as another `-rc.N` first. To check it locally, fetch the tags
+the README install line and the tag the README's links are pinned to. The release record in this
+file may change too: each rc's row lands after its tag, and this file is not in the package. Smoke
+and the approval ran against the rc, so any other change would reach `latest` untested. Ship a fix as another `-rc.N` first. To check it locally, fetch the tags
 and run `make promotion-check TAG=v<version>`. CI's `release-pr` job and the publish gate run the
 same check.
 

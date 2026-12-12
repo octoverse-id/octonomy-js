@@ -8,6 +8,8 @@
 #   package.json, package-lock.json  the "version" fields (the lockfile's two copies)
 #   src/version.ts                   the VERSION literal
 #   CHANGELOG.md                     anything
+#   docs/release.md                  anything: the release record gains each rc's row after its tag,
+#                                    and the file is not in the package and no build step reads it
 #   README.md                        the install line ("npm install <name>" or "<name>@next") and
 #                                    the release tag its repository links are pinned to
 #                                    (".../octonomy-js/blob/vX.Y.Z/..." or tree/)
@@ -105,7 +107,7 @@ status=0
 while IFS=$'\t' read -r kind file; do
   [ -n "$file" ] || continue
   case "$file" in
-    CHANGELOG.md) continue ;;
+    CHANGELOG.md | docs/release.md) continue ;;
     package.json | package-lock.json | src/version.ts | README.md)
       if [ "$kind" != M ]; then
         echo "FAIL  $file was $(describe "$kind") since $rc"
