@@ -177,6 +177,8 @@ describe("path segments", () => {
     ["empty", ""],
     ["a dot", "."],
     ["two dots", ".."],
+    ["a slash, which the server decodes into a path separator", "a/b"],
+    ["a dot-dot path", "../vocabularies"],
     ["a number", 42],
   ];
 

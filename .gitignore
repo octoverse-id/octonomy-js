@@ -28,3 +28,8 @@ npm-debug.log*
 # Local code review pipeline artifacts (keep the tracked placeholder)
 code-review/*
 !code-review/.gitkeep
+
+# Octonomy harness and dev server credentials (scripts/octonomy-harness.sh)
+.octonomy-harness.env
+.octonomy-dev-server.env
+.octonomy-fixtures.env

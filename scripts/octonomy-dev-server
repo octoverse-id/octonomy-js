@@ -1,0 +1,219 @@
+#!/bin/sh
+# A throwaway local Octonomy to try the SDK against, in one command (DX-1).
+#
+# Usage:
+#   scripts/octonomy-dev-server run <script> [args...]  # boot unless running, then run a TypeScript
+#                                                       # or JavaScript file against it
+#   scripts/octonomy-dev-server up                      # boot, verify, seed, write the env file
+#   scripts/octonomy-dev-server down                    # remove the containers, network, env file
+#   scripts/octonomy-dev-server logs                    # dump container logs
+#   scripts/octonomy-dev-server env                     # print the env file path
+#   scripts/octonomy-dev-server vars                    # print its OCTONOMY_* variables as exports
+#
+# make quickstart runs `run examples/quickstart.ts`; make dev-server runs `up` and `vars`.
+#
+# The server is scripts/octonomy-harness.sh, the harness the integration suite
+# runs against, so it needs what the harness needs: Docker and curl (macOS, Linux
+# or WSL), and Node with this checkout's dev dependencies (npm ci --ignore-scripts)
+# for `run`. Every OCTONOMY_HARNESS_* override works here too.
+#
+# PROVENANCE. Ported from octonomy-php/scripts/octonomy-dev-server at 543a29e and
+# reviewed as code in octonomy-js#66. It differs in what `run` executes (the
+# checkout's own tsx, never a package fetched by npx), in the default port (8001,
+# so it can run beside the integration harness on 8000), and in `vars`. It is not
+# shipped in the npm package (TODO-11).
+#
+# POSIX sh, like the harness.
+
+set -eu
+# A relative `cd` consults CDPATH and then prints where it went, which would land
+# inside the $(...) that captures a directory below.
+unset CDPATH
+
+log() { printf 'octonomy-dev-server: %s\n' "$*" >&2; }
+
+fail() {
+    printf 'octonomy-dev-server: ERROR: %s\n' "$*" >&2
+    exit 1
+}
+
+package_root=$(cd "$(dirname "$0")/.." && pwd)
+# Run through sh, not executed, so a checkout unpacked without file modes still works.
+harness="${package_root}/scripts/octonomy-harness.sh"
+
+# Its own containers, port and env file, never the integration harness's. A script
+# run through `run` writes, and the integration suite reads a corpus it requires to
+# be exactly as seeded, so sharing one server would fail that suite on its next
+# run; and `up` begins by removing every container under its prefix, so sharing a
+# prefix would destroy a harness someone is testing against. The env file sits in
+# the checkout, so `run` reuses one server from any directory; it is git-ignored.
+: "${OCTONOMY_HARNESS_PREFIX:=octonomy-js-dev-server}"
+: "${OCTONOMY_HARNESS_PORT:=8001}"
+: "${OCTONOMY_HARNESS_ENV_FILE:=${package_root}/.octonomy-dev-server.env}"
+export OCTONOMY_HARNESS_PREFIX OCTONOMY_HARNESS_PORT OCTONOMY_HARNESS_ENV_FILE
+
+# --- run -----------------------------------------------------------------------
+
+# Set $script to the absolute path of the file to run. A relative path is read
+# from the current directory first and then from the checkout, so
+# `run examples/quickstart.ts` works from anywhere. Saying which one runs keeps a
+# file of the same name elsewhere from being mistaken for the SDK's.
+resolve_script() {
+    if [ -f "$1" ]; then
+        script=$1
+    else
+        case "$1" in
+            /*) fail "no such script: $1" ;;
+        esac
+        [ "$(pwd)" != "$package_root" ] || fail "no such script: $1 (looked in ${package_root})"
+        [ -f "${package_root}/$1" ] ||
+            fail "no such script: $1 (looked in $(pwd) and in the SDK's own directory, ${package_root})"
+        script="${package_root}/$1"
+        log "running the SDK's own $1 (${script}): $(pwd) has none"
+    fi
+    script="$(cd "$(dirname "$script")" && pwd)/$(basename "$script")"
+}
+
+# The checkout's own tsx, so `run` never fetches a package: `npx tsx` would
+# install one from the registry if the checkout had none.
+find_tsx() {
+    tsx="${package_root}/node_modules/.bin/tsx"
+    [ -x "$tsx" ] || fail "no ${tsx}: run npm ci --ignore-scripts in ${package_root} first"
+    command -v node >/dev/null 2>&1 || fail "node is not installed or not on PATH"
+}
+
+# Read the harness's credentials under the names the SDK's examples and an
+# application read. The harness writes OCTONOMY_TEST_*, the integration suite's
+# names, and they stay as written: an empty OCTONOMY_TEST_BASE_URL is what makes
+# that suite skip rather than fail. So each OCTONOMY_TEST_<NAME> reaches the
+# script as OCTONOMY_<NAME>, and only that way: an OCTONOMY_TEST_* would open the
+# integration gate for any test suite the script runs, pointing it at this
+# server. So every one the caller's shell holds is removed.
+#
+# The file is read, not sourced, and only its OCTONOMY_TEST_<NAME>=<value> lines
+# are taken, so nothing in it runs. The harness writes every value unquoted and
+# within a charset that needs no unquoting.
+export_credentials() {
+    [ -f "$OCTONOMY_HARNESS_ENV_FILE" ] ||
+        fail "the dev server is running but its env file ${OCTONOMY_HARNESS_ENV_FILE} is gone: run down, then up"
+    # A value holding a newline can make a line of `env` output look like a
+    # name; unsetting a variable that does not exist does nothing.
+    for _name in $(env | sed -n 's/^\(OCTONOMY_TEST_[A-Za-z0-9_]*\)=.*/\1/p'); do
+        unset "$_name"
+    done
+    _base_url=''
+    while IFS= read -r _line || [ -n "$_line" ]; do
+        case "$_line" in
+            OCTONOMY_TEST_*=*) ;;
+            *) continue ;;
+        esac
+        _name=${_line%%=*}
+        case "$_name" in
+            *[!A-Z0-9_]*) continue ;;
+        esac
+        _name=${_name#OCTONOMY_TEST_}
+        [ "$_name" != BASE_URL ] || _base_url=${_line#*=}
+        export "OCTONOMY_${_name}=${_line#*=}"
+    done <"$OCTONOMY_HARNESS_ENV_FILE"
+    # Without it the quickstart would fall back to its own default URL and token,
+    # and a server answering there would be called with credentials it never issued.
+    [ -n "$_base_url" ] ||
+        fail "${OCTONOMY_HARNESS_ENV_FILE} has no OCTONOMY_TEST_BASE_URL, so there is no server to point the script at: run down, then up"
+}
+
+# Set $state to the harness's status: 0 up, 1 down, 2 held by another env file.
+server_state() {
+    state=0
+    sh "$harness" status || state=$?
+}
+
+# A second checkout (or a dev server booted with another env file) under the same
+# prefix would boot over the first one's server: its data gone, and its env file
+# left holding tokens that the replacement rejects. Refuse instead, and say how
+# to proceed.
+refuse_held_server() {
+    fail "a dev server named ${OCTONOMY_HARNESS_PREFIX} already exists, but this checkout's env file ${OCTONOMY_HARNESS_ENV_FILE} does not: it was booted from another checkout, or this file was deleted, and booting here would destroy it. Run down where it was booted, or down here to remove it anyway, or set OCTONOMY_HARNESS_PREFIX and OCTONOMY_HARNESS_PORT to run a second dev server beside it"
+}
+
+boot_unless_running() {
+    server_state
+    case "$state" in
+        0) ;;
+        1)
+            log "no dev server is running; booting one (about a minute once Docker has the images)"
+            sh "$harness" up
+            ;;
+        2) refuse_held_server ;;
+        *) fail "scripts/octonomy-harness.sh status exited ${state}, which is none of 0 (up), 1 (down) or 2 (held)" ;;
+    esac
+}
+
+cmd_up() {
+    server_state
+    [ "$state" != 2 ] || refuse_held_server
+    exec sh "$harness" up
+}
+
+cmd_run() {
+    [ $# -ge 1 ] || fail "run needs a script: octonomy-dev-server run <script> [args...]"
+    # Everything that can be refused without a server is checked before booting
+    # one, which takes a minute.
+    resolve_script "$1"
+    shift
+    find_tsx
+    boot_unless_running
+    export_credentials
+    exec "$tsx" "$script" "$@"
+}
+
+# Print the dev server's credentials as shell exports, for pasting into a shell
+# or an .env: the env file's OCTONOMY_TEST_<NAME> lines as OCTONOMY_<NAME>, and
+# nothing from the caller's environment. They hold a token: this is a local,
+# throwaway server's, and the env file it comes from is git-ignored.
+cmd_vars() {
+    server_state
+    [ "$state" = 0 ] || fail "no dev server is running here: run make dev-server (or up) first"
+    [ -f "$OCTONOMY_HARNESS_ENV_FILE" ] ||
+        fail "the dev server is running but its env file ${OCTONOMY_HARNESS_ENV_FILE} is gone: run down, then up"
+    sed -n 's/^OCTONOMY_TEST_\([A-Z0-9_]*\)=\(.*\)$/export OCTONOMY_\1=\2/p' "$OCTONOMY_HARNESS_ENV_FILE" | sort
+}
+
+# --- Commands ------------------------------------------------------------------
+
+usage() {
+    cat >&2 <<'USAGE'
+usage: scripts/octonomy-dev-server <command>
+
+  run <script> [args...]  boot the dev server unless it is running, then run a
+                          TypeScript or JavaScript file with its credentials as
+                          OCTONOMY_BASE_URL, OCTONOMY_TOKEN, OCTONOMY_TENANT_ID and
+                          OCTONOMY_APPLICATION_ID
+  up                      boot, verify and seed a fresh dev server
+  down                    remove its containers, network and env file
+  logs                    dump its container logs
+  env                     print its env file path
+  vars                    print its OCTONOMY_* variables as shell exports
+
+Needs Docker and curl. Set OCTONOMY_HARNESS_PORT if port 8001 is taken.
+USAGE
+}
+
+case "${1:-}" in
+    up) cmd_up ;;
+    down | logs | env) exec sh "$harness" "$1" ;;
+    vars) cmd_vars ;;
+    run)
+        shift
+        cmd_run "$@"
+        ;;
+    -h | --help | help) usage ;;
+    '')
+        usage
+        exit 2
+        ;;
+    *)
+        log "unknown command '$1'"
+        usage
+        exit 2
+        ;;
+esac

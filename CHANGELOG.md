@@ -61,7 +61,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   argument, a key the method does not declare, a params or options slot that is not a plain object, a
   namespace or `includeGlobal` on a v1 client, a malformed namespace (padded, blank, non-ASCII, or
   the reserved type `global`), an unsafe `actorId` or `requestId` header value, an empty, `.` or `..`
-  id, a missing required argument, and a body JSON cannot encode. The message never shows the token.
+  id or one containing `/` (the server decodes `%2F` into a path separator, so the request would reach
+  another route; [#66](https://github.com/octoverse-id/octonomy-js/issues/66)), a missing required argument, and a body JSON cannot encode. The message never shows the token.
 - `OctonomyConfig.allowBrowser`, and `reason` and `fix` on `OctonomyConfigError`.
 - `docs/migration.md`, the before/after page for moving from 0.1.0.
 - An agent-ready error contract ([#58](https://github.com/octoverse-id/octonomy-js/issues/58)).
@@ -103,6 +104,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   signature, scoped-call and model tables in `docs/api.md`, checked against the declarations.
 - `docs/spec-divergences.md`, recording where the server 3.2.2 differs from its generated specs,
   and the vendored v2 spec `docs/openapi-v2.yaml` beside v1's, both byte-identical to server `v3.2.2`.
+- `make quickstart` runs `examples/quickstart.ts` against a throwaway Octonomy 3.2.2 in Docker,
+  booting one first if none is up; `make dev-server` boots one and prints its `OCTONOMY_*`
+  variables, and `make dev-server-down` removes it. The quickstart can now run any number of times.
+  An integration suite (`make harness-up`, `make test-integration`) checks tags and vocabularies
+  against a real server in CI, and `make fixtures` captures the error responses the vendored corpus
+  lacks into `test/fixtures-js/`. ([#66](https://github.com/octoverse-id/octonomy-js/issues/66))
 
 ### Changed
 - The package also ships `NOTICE` and `CHANGELOG.md`, and declares no `prepublishOnly` script.

@@ -103,9 +103,14 @@ export function headerValueDefect(value: unknown): string | null {
 }
 
 /**
- * What makes a path segment (an id) unsafe, or null. The WHATWG URL parser
- * collapses "." and ".." segments, even percent-encoded, so such an id would
- * send the request, with the caller's credentials, to a different endpoint.
+ * What makes a path segment (an id) unsafe, or null. Either way the request,
+ * with the caller's credentials, would reach a different endpoint than the
+ * call names:
+ * - the WHATWG URL parser collapses "." and ".." segments, even
+ *   percent-encoded;
+ * - the server decodes an encoded "/" (`%2F`) into a path separator: on
+ *   Octonomy 3.2.2, `GET /api/v2/tags/a%2Fb` answers the unknown-route 404,
+ *   not the `not_found` envelope (octonomy-js#66).
  */
 export function pathSegmentDefect(name: string, value: string): Defect | null {
   if (value === "" || value === "." || value === "..") {
@@ -113,6 +118,12 @@ export function pathSegmentDefect(name: string, value: string): Defect | null {
     return {
       problem: `\`${name}\` is ${shown}, which would change the request path.`,
       fix: `pass the ${name} of an existing resource.`,
+    };
+  }
+  if (value.includes("/")) {
+    return {
+      problem: `\`${name}\` contains "/", which the server reads as a path separator, so the request would reach another route.`,
+      fix: `pass the ${name} of an existing resource; the server cannot address one whose ${name} contains "/".`,
     };
   }
   return null;

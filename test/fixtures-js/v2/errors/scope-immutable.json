@@ -1,0 +1,33 @@
+{
+    "request": {
+        "method": "PATCH",
+        "path": "/api/v2/tags/00000000-0000-4000-8000-000000000001",
+        "query": {},
+        "credential": "wildcard",
+        "headers": {
+            "X-Tenant-ID": "harness-tenant"
+        },
+        "body": {
+            "application_id": "harness-app"
+        }
+    },
+    "response": {
+        "status": 409,
+        "headers": {
+            "Content-Type": "application/json",
+            "X-Request-ID": "req_00000000000000000000000000000002"
+        },
+        "body": {
+            "error": {
+                "code": "scope_immutable",
+                "message": "Scope fields cannot be changed after creation.",
+                "details": {
+                    "application_id": [
+                        "This field is immutable; re-create the row in the target scope."
+                    ]
+                },
+                "request_id": "req_00000000000000000000000000000002"
+            }
+        }
+    }
+}

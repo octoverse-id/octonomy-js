@@ -37,6 +37,8 @@ jobs:
         with:
           node-version: "22"
           cache: npm
+      - name: Lint the shell scripts (shellcheck)
+        run: make shellcheck
       - name: Prove the release scripts (version, release merge, promotion, notes, tarball)
         run: make release-tooling-check
       - name: Install dependencies
@@ -88,3 +90,85 @@ jobs:
         run: npm ci --ignore-scripts
       - name: Run tests
         run: npm run test
+
+  # The SDK against a real Octonomy 3.2.2 (scripts/octonomy-harness.sh): the integration suite, then
+  # the quickstart through the dev server, cold and warm. Both images are pinned by digest; the boot
+  # and quickstart times go to the job summary (DX-23).
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+      - name: Check the server image pulls without credentials (ENG-31)
+        # Every consumer pulls it anonymously, so a private or missing image fails here, not in
+        # someone else's CI.
+        run: |
+          set -euo pipefail
+          docker logout ghcr.io >/dev/null 2>&1 || true
+          image=$(node -p 'require("./test/vendored.json").server.image')
+          docker pull --quiet "$image" >/dev/null
+          echo "pulled $image anonymously"
+      - name: Boot the harness
+        run: |
+          set -euo pipefail
+          printf '| step | time |\n| --- | --- |\n' >>"$GITHUB_STEP_SUMMARY"
+          make harness-up
+      - name: Check it listens on 127.0.0.1 only and keeps its database in memory
+        # The harness publishes on loopback alone, and the pinned Postgres keeps its data on a tmpfs
+        # so no Docker volume outlives a run. Asking the filesystem under PGDATA checks the tmpfs
+        # itself, wherever the pin puts it.
+        run: |
+          set -euo pipefail
+          ports=$(docker port octonomy-js-harness-app)
+          printf '%s\n' "$ports"
+          test -n "$ports"
+          while IFS= read -r binding; do
+            case $binding in
+              *' -> 127.0.0.1:'*) ;;
+              *) echo "::error::the harness is published beyond 127.0.0.1: $binding"; exit 1 ;;
+            esac
+          done <<< "$ports"
+          mounts=$(docker inspect -f '{{range .Mounts}}{{.Type}}:{{.Destination}} {{end}}' octonomy-js-harness-db octonomy-js-harness-app)
+          test -z "${mounts// /}" || { echo "::error::a harness container mounts a volume: $mounts"; exit 1; }
+          pgdata_fs=$(docker exec octonomy-js-harness-db sh -c 'stat -f -c %T "$PGDATA"')
+          echo "PGDATA is on: $pgdata_fs"
+          test "$pgdata_fs" = tmpfs
+      - name: Run the integration suite
+        run: make test-integration
+      - name: Run the quickstart through the dev server, cold and warm
+        # Each step's summary renders on its own, so this one starts its own table.
+        run: |
+          set -euo pipefail
+          printf '| step | time |\n| --- | --- |\n' >>"$GITHUB_STEP_SUMMARY"
+          for run in cold warm; do
+            started=$(date +%s)
+            make quickstart
+            printf '| quickstart (%s) | %ss |\n' "$run" "$(($(date +%s) - started))" >>"$GITHUB_STEP_SUMMARY"
+          done
+      - name: Re-capture test/fixtures-js/ and require the committed bytes
+        # The committed extension is what a fresh capture writes: a hand edit, or a capture that is
+        # no longer deterministic, fails here (the extension's verify-corpus).
+        run: |
+          set -euo pipefail
+          make fixtures
+          git diff --exit-code -- test/fixtures-js
+          test -z "$(git status --porcelain -- test/fixtures-js)"
+      - name: Print the harness logs
+        if: failure()
+        run: |
+          make harness-logs || true
+          sh scripts/octonomy-dev-server logs || true
+      - name: Remove the harness and the dev server
+        if: always()
+        run: |
+          make harness-down || true
+          make dev-server-down || true

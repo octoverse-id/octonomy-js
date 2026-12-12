@@ -37,12 +37,33 @@ repository, commit, upstream path and sha256:
 - `make verify-corpus` re-fetches each file from its repository at its commit and checks the same
   sha256, so a fixture edited together with its manifest entry still fails.
 
-Biome skips this directory, `test/vectors/` and the specs (`biome.json`), so formatting never changes
+Biome skips this directory, `test/fixtures-js/`, `test/vectors/` and the specs (`biome.json`), so formatting never changes
 them.
 
 ## Refreshing
 
 Copy the files again from the octonomy-php commit that captured the new server release, update
 `test/vendored.json` (the `server` block and each file's entry) and the table above, and run
-`make verify-corpus`. Do not edit a fixture by hand: if a test needs a case that isn't captured, add it
-to octonomy-php's capture script first.
+`make verify-corpus`, then `make fixtures` for the extension below. Do not edit a fixture by hand: if
+a test needs a case that isn't captured, add it to octonomy-php's capture script, or to this
+repository's when the case is the SDK's own.
+
+## The JS-owned extension (`test/fixtures-js/`)
+
+The exchanges the vendored corpus lacks, captured by this repository from the same server release:
+
+| Fixture | Why it is captured here |
+| ------- | ----------------------- |
+| `js/v2/errors/namespace-invalid` | `namespace_invalid` (a namespace type without its id). The SDK refuses that before sending, so only a raw request provokes it. |
+| `js/v2/errors/scope-immutable` | `scope_immutable` (a PATCH body moving a row to another application). The SDK sends `applicationId` on an update as the query selector, never in the body. |
+| `js/v2/errors/unknown-route` | The 404 for a route the server lacks: Django's HTML page, no envelope, since 3.2.2 has no `handler404`. A server older than 2.0.0 answers every v2 request this way; no 1.x image is published, so it is captured from 3.2.2. |
+
+`make fixtures` boots a harness of its own (`scripts/octonomy-harness.sh`, prefix
+`octonomy-js-fixtures`, port 8002), runs `scripts/capture-fixtures.ts` against it with raw `fetch`
+(never the SDK), and removes it. The capture normalizes ids, request ids, timestamps and the base URL
+exactly as octonomy-php's does, so a second run writes the same bytes. A body that is not JSON is
+recorded as its text, and `replay()` sends it as is. `test/fixtures-js/manifest.json` records the
+server image and each file's sha256; `test/corpus.test.ts` checks both, and that the image is the one
+`test/vendored.json` pins. CI's `integration` job runs `make fixtures` and fails unless it writes the
+committed bytes, so a hand edit fails even with its manifest entry edited. Commit a refresh in a PR
+of its own. Set `OCTONOMY_FIXTURES_PORT` when port 8002 is taken.

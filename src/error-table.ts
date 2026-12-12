@@ -482,7 +482,7 @@ const USAGE_ENTRIES: Readonly<Record<UsageErrorReason, ErrorEntry>> = {
     "invalid_path_segment",
     "OctonomyUsageError",
     "never",
-    "An id is not a string, or is empty, `.` or `..`, which would change the request path.",
+    "An id is not a string, is empty, `.` or `..`, or contains `/`, any of which would change the request path.",
     "pass the id of an existing row.",
   ),
   missing_argument: entry(

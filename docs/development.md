@@ -36,6 +36,7 @@ make package-check          # build, pack ONE tarball and check it: its files, n
                             # dependencies, ESM + CJS load by package name, publint, attw
 make release-tooling-check  # prove the release scripts pass and fail as documented
 make actionlint             # lint the workflows (actionlint on PATH; with shellcheck, their scripts)
+make shellcheck             # lint scripts/*.sh and scripts/octonomy-dev-server (shellcheck on PATH)
 make version-check          # the version stamps, CHANGELOG and README install line agree (TAG=<tag>)
 make promotion-check TAG=vX.Y.Z  # a stable release changes only release metadata since its last rc
 ```
@@ -61,18 +62,61 @@ Transport behavior that depends on the platform `fetch` (a closed port, a body t
 sending, a DELETE with a JSON body) is tested against a local `http.createServer` on `127.0.0.1:0`,
 and timeouts with Vitest fake timers (`test/fetch-transport.test.ts`).
 
-Tests live in `test/*.test.ts` and run under Vitest.
+Tests live in `test/*.test.ts` and run under Vitest. The integration suite in `test/integration/`
+runs against a real server (below) and skips without one.
 
-## Running against a local Octonomy
+## A real Octonomy in Docker
 
-Start an Octonomy server (see that repo's README), create a service token, then run the example:
+`scripts/octonomy-harness.sh` boots Octonomy 3.2.2 and Postgres 16 in Docker, both pinned by digest,
+published on `127.0.0.1` only, with the database on a tmpfs. Before it reports ready it applies the
+migrations, mints its tokens and proves each one, and seeds a corpus that it reads back with exact
+counts. It needs Docker and curl (macOS, Linux or WSL) and is ported from octonomy-php's; the header
+of the script lists what this copy adds.
+
+**Try the SDK** (the dev server, `127.0.0.1:8001`):
 
 ```bash
-OCTONOMY_BASE_URL=http://localhost:8000 \
-OCTONOMY_TOKEN=svc_... \
-OCTONOMY_TENANT_ID=acme \
-npx tsx examples/quickstart.ts
+make quickstart        # run examples/quickstart.ts, booting the dev server first if none is up
+make dev-server        # boot a fresh one and print its OCTONOMY_* variables as exports
+make dev-server-down   # remove it
+scripts/octonomy-dev-server run path/to/script.ts   # any script, with OCTONOMY_BASE_URL,
+                                                    # OCTONOMY_TOKEN, OCTONOMY_TENANT_ID set
 ```
+
+A first boot takes about a minute once Docker has the images; a warm `make quickstart` takes under
+a second. `run` executes the checkout's own `tsx`, never a package npx would fetch. Against your own
+server, set the variables yourself and run `npx --no-install tsx examples/quickstart.ts`.
+
+**The integration suite** (the harness, `127.0.0.1:8000`):
+
+```bash
+make harness-up         # boot, verify and seed; writes .octonomy-harness.env (git-ignored)
+make test-integration   # run test/integration against it
+make harness-logs       # its container logs, when something failed
+make harness-down       # remove it
+```
+
+The suite reads the seeded corpus with exact counts, so keep the dev server for experiments: a
+write to the harness fails the suite's next run until `make harness-up` re-seeds it. Its tokens are a
+wildcard namespace grant, two exact merchant grants (`harness-merchant-a`, `-b`) and a `tags:read`
+token (`OCTONOMY_TEST_READ_TOKEN`), proved to be refused a write. CI's `integration` job runs the suite, then
+`make quickstart` cold and warm, and records the boot and quickstart times in the job summary.
+
+**Fixtures** (a harness of its own, `127.0.0.1:8002`): `make fixtures` re-captures
+`test/fixtures-js/`; see [test/fixtures/README.md](../test/fixtures/README.md).
+
+Set `OCTONOMY_HARNESS_PORT` when port 8000 or 8001 is taken, and `OCTONOMY_FIXTURES_PORT` for
+`make fixtures`'s 8002. Server behaviors the suite pins (ENG-51), checked
+against 3.2.2:
+
+- A `limit` above 200 is clamped to 200, and an `offset` past the total answers an empty page with
+  the total in `count`.
+- An id containing `/` is refused before sending: the server decodes `%2F` into a separator, so
+  `GET /api/v2/tags/a%2Fb` answers the unknown-route 404, not `not_found`.
+- A route the server lacks answers Django's HTML 404 page with no envelope (3.2.2 has no
+  `handler404`; nor had 1.0.0, whose `/api/v2` did not exist). The SDK maps it by status and, on a
+  v2 client, hints at `apiVersion: "v1"`. No 1.x image is published, so a 1.x answer cannot be
+  captured; the 3.2.2 page stands in for it.
 
 ## Keeping the contract current
 
