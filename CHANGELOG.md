@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-rc.1] - 2026-12-12
+
+The release candidate for `1.0.0`, on npm's `next` dist-tag. It freezes the public API: from here a
+change to the public-API report ships only in another release candidate, and `1.0.0` will carry no
+code change since the last one.
+
+### Changed
+
+- **Public API and runtime behavior:** unchanged since `1.0.0-alpha.1`. The public-API report is
+  unchanged, and the built JavaScript (`dist/index.js`, `dist/index.cjs` and their source maps) is
+  byte-identical to the alpha's.
+- **Type declarations:** the package is now built with tsup 9 (from 8.5.1). The type declarations end
+  with an `export { … }` of the values and an `export type { … }` of the types, instead of one list
+  with inline `type` modifiers. Both name the same 115 exports, and the same ones are type-only.
+- **Contributors:** developing needs Node 22.18+ or 24.11+, because tsup 9 does. The package still
+  supports Node 22.0.0, which CI's `floor` job checks.
+
 ## [1.0.0-alpha.1] - 2026-12-12
 
 The first published release: a public preview on npm's `next` dist-tag
@@ -298,5 +315,6 @@ covers moving from it.
   `timeout` or `aborted`) and `causeCode` (a recognized platform code such as `ECONNREFUSED`)
   instead. A call whose `signal` is already aborted rejects without sending.
 
-[Unreleased]: https://github.com/octoverse-id/octonomy-js/compare/v1.0.0-alpha.1...HEAD
+[Unreleased]: https://github.com/octoverse-id/octonomy-js/compare/v1.0.0-rc.1...HEAD
+[1.0.0-rc.1]: https://github.com/octoverse-id/octonomy-js/compare/v1.0.0-alpha.1...v1.0.0-rc.1
 [1.0.0-alpha.1]: https://github.com/octoverse-id/octonomy-js/releases/tag/v1.0.0-alpha.1
