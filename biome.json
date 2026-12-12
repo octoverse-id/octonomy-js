@@ -1,5 +1,5 @@
 {
-  "$schema": "https://biomejs.dev/schemas/2.5.8/schema.json",
+  "$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
   "files": {
     "includes": [
       "**",
@@ -11,7 +11,8 @@
       "!**/docs/openapi-v2.yaml",
       "!**/test/fixtures",
       "!**/test/fixtures-js",
-      "!**/test/vectors"
+      "!**/test/vectors",
+      "!**/*.md"
     ]
   },
   "assist": { "actions": { "source": { "organizeImports": "on" } } },
