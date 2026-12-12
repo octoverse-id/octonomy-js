@@ -3,4 +3,4 @@
  * with `package.json` and `CHANGELOG.md` by `make version-check`, and used in the
  * default User-Agent.
  */
-export const VERSION: string = "1.0.0-rc.1";
+export const VERSION: string = "1.0.0";

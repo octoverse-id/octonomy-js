@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-12
+
+The first stable release, on npm's `latest` dist-tag. It is `1.0.0-rc.1` promoted unchanged: the
+code, the type declarations and the public API are the same, and only the version moves. From here
+the public API follows Semantic Versioning (see `docs/versioning.md`).
+
+### Changed
+
+- Install with `npm install @octoverse-id/octonomy`. The `next` dist-tag is now for prereleases only.
+
 ## [1.0.0-rc.1] - 2026-12-12
 
 The release candidate for `1.0.0`, on npm's `next` dist-tag. It freezes the public API: from here a
@@ -315,6 +325,7 @@ covers moving from it.
   `timeout` or `aborted`) and `causeCode` (a recognized platform code such as `ECONNREFUSED`)
   instead. A call whose `signal` is already aborted rejects without sending.
 
-[Unreleased]: https://github.com/octoverse-id/octonomy-js/compare/v1.0.0-rc.1...HEAD
+[Unreleased]: https://github.com/octoverse-id/octonomy-js/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/octoverse-id/octonomy-js/compare/v1.0.0-rc.1...v1.0.0
 [1.0.0-rc.1]: https://github.com/octoverse-id/octonomy-js/compare/v1.0.0-alpha.1...v1.0.0-rc.1
 [1.0.0-alpha.1]: https://github.com/octoverse-id/octonomy-js/releases/tag/v1.0.0-alpha.1
