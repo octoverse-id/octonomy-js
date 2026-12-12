@@ -106,6 +106,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   signature, scoped-call and model tables in `docs/api.md`, checked against the declarations.
 - `docs/spec-divergences.md`, recording where the server 3.2.2 differs from its generated specs,
   and the vendored v2 spec `docs/openapi-v2.yaml` beside v1's, both byte-identical to server `v3.2.2`.
+- Audit logs ([#74](https://github.com/octoverse-id/octonomy-js/issues/74)), with a token holding
+  `audit:read`:
+  - `client.auditLogs` (`AuditLogService`): `list()` and `walk()` read the server's record of each
+    change to vocabularies, tags, aliases and assignments, newest first, filtered by `action`,
+    `actorId`, `applicationId`, `entityType`, `entityId`, `tagId`, `resourceType`, `resourceId`
+    and `operationId`. `tagId` and `operationId` must be UUIDs: on 3.2.2 any other value answers
+    HTTP 500.
+  - `tags.listAuditLogs()` / `walkAuditLogs()` and `resources.listAuditLogs()` /
+    `walkAuditLogs()` read one tag's or one resource's history.
+  - The `AuditLog` model. `action` (`AuditAction`) and `entityType` (`AuditEntityType`) are open:
+    a value a newer server adds decodes as a string. The `actorId` filter matches the recorded
+    actor; the `actorId` request option still sends `X-Actor-ID`, and a call may set both.
+  - The `forbidden` Fix also names the other cause of a 403: a namespaced call needs a grant for
+    that namespace and must name the granted `applicationId`.
 - Resource tags ([#72](https://github.com/octoverse-id/octonomy-js/issues/72)):
   - `client.resources` (`ResourceService`): `listTags()` and `walkTags()` read the tags on one of
     your resources, each with its assignment (`ResourceTag`); `replaceTags()` sets them, in one

@@ -196,6 +196,15 @@ describe("path segments", () => {
     ["aliases.update", (o, id) => loose(o.aliases.update.bind(o.aliases))(id, { name: "x" })],
     ["aliases.delete", (o, id) => loose(o.aliases.delete.bind(o.aliases))(id)],
     ["tags.listResources", (o, id) => loose(o.tags.listResources.bind(o.tags))(id)],
+    ["tags.listAuditLogs", (o, id) => loose(o.tags.listAuditLogs.bind(o.tags))(id)],
+    [
+      "resources.listAuditLogs (resourceType)",
+      (o, id) => loose(o.resources.listAuditLogs.bind(o.resources))(id, "sku-1"),
+    ],
+    [
+      "resources.listAuditLogs (resourceId)",
+      (o, id) => loose(o.resources.listAuditLogs.bind(o.resources))("product", id),
+    ],
     [
       "resources.listTags (resourceType)",
       (o, id) =>
@@ -372,6 +381,26 @@ describe("undeclared keys", () => {
         calls,
       );
       expect(error.fix).toContain(`move \`${key}\` to the options object`);
+    },
+  );
+
+  // ENG-1: the audit lists declare actorId as a filter, so only it passes;
+  // the other request options in their params are still refused.
+  it.each(["signal", "namespace", "requestId"])(
+    "refuses the request option %s inside an audit list's params",
+    async (key) => {
+      const { octonomy, calls } = client();
+      const value =
+        key === "signal"
+          ? new AbortController().signal
+          : key === "namespace"
+            ? scoped.namespace
+            : "x";
+      await refused(
+        loose(octonomy.auditLogs.list.bind(octonomy.auditLogs))({ actorId: "a", [key]: value }),
+        "request_option_in_params",
+        calls,
+      );
     },
   );
 

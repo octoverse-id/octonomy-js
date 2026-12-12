@@ -76,7 +76,8 @@ function snippet(raw: string): string {
 }
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
-type Credential = "wildcard" | "none";
+// "read" is the harness's tags:read-only token, for a scope the server refuses.
+type Credential = "wildcard" | "read" | "none";
 
 interface Exchange {
   name: string;
@@ -119,6 +120,8 @@ class Capture {
     const sent: Record<string, string> = { ...headers };
     if (credential === "wildcard") {
       sent.Authorization = `Bearer ${this.need("OCTONOMY_TEST_TOKEN")}`;
+    } else if (credential === "read") {
+      sent.Authorization = `Bearer ${this.need("OCTONOMY_TEST_READ_TOKEN")}`;
     }
     const json = call.body === undefined ? null : JSON.stringify(call.body);
     if (json !== null) {
@@ -432,6 +435,26 @@ async function capture(c: Capture): Promise<void> {
     method: "POST",
     path: "/api/v2/resources/product/js-capture-replace/tags",
     body: { application_id: app, tag_ids: [] },
+  });
+
+  // A token without audit:read: the audit routes refuse it, while its tag
+  // reads keep working.
+  await c.call({
+    name: "v2/audit-logs/forbidden",
+    expect: 403,
+    method: "GET",
+    path: "/api/v2/audit-logs",
+    credential: "read",
+  });
+
+  // A tag_id that is not a UUID: the filter hits a UUID column unchecked,
+  // and the server answers 500 rather than an empty page.
+  await c.call({
+    name: "v2/audit-logs/invalid-uuid-filter",
+    expect: 500,
+    method: "GET",
+    path: "/api/v2/audit-logs",
+    query: { tag_id: "red" },
   });
 }
 

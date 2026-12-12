@@ -46,8 +46,8 @@ request also carry `context` (the request, never the token, headers or body), `s
 ### `forbidden`
 
 - **Class:** `ForbiddenError`
-- **Meaning:** The token lacks the scope this call needs.
-- **Fix:** Use a token with the scope the call needs: `tags:read` for reads, `tags:write` for writes, `audit:read` for audit logs.
+- **Meaning:** The token lacks the scope this call needs, or a grant for the namespace and application it names.
+- **Fix:** Use a token with the scope the call needs: `tags:read` for reads, `tags:write` for writes, `audit:read` for audit logs. A namespaced call also needs a grant for that namespace, and must name the granted `applicationId`.
 - **Retryable:** never: resending unchanged fails the same way.
 
 <a id="server-not_found"></a>
@@ -470,7 +470,7 @@ request also carry `context` (the request, never the token, headers or body), `s
 ### `request_option_in_params`
 
 - **Class:** `OctonomyUsageError`
-- **Meaning:** `signal`, `namespace`, `actorId` or `requestId` inside the params object.
+- **Meaning:** `signal`, `namespace`, `actorId` or `requestId` inside the params object of a method that does not declare it (the audit-log lists declare `actorId` as a filter).
 - **Fix:** Move it to the options object, the method's last argument.
 - **Retryable:** never: resending unchanged fails the same way.
 

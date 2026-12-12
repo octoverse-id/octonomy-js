@@ -30,8 +30,9 @@ export interface RequestOptions {
   /**
    * Scopes this one request to a namespace (v2 API only). There is no
    * client-wide default: a namespaced call that forgets it would reach the
-   * tenant-wide data instead. A token granted only some applications must
-   * also name one (`applicationId` in the method's params).
+   * tenant-wide data instead. A namespaced call must also name the
+   * application it is granted (`applicationId` in the method's params), or
+   * the server answers 403.
    */
   namespace?: Namespace;
   /**

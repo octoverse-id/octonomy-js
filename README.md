@@ -96,7 +96,8 @@ await client.tags.delete(tagId, { applicationId: "storefront" }, scoped); // dea
 
 A namespace is set per call; there is no client-wide default, so a call that leaves it out reads or
 writes the tenant-wide data. A call the SDK can tell is wrong rejects with `OctonomyUsageError` before
-anything is sent: request options inside the params object, an extra argument (such as
+anything is sent: request options inside the params object (the audit-log lists' `actorId` is a
+filter there, not the option), an extra argument (such as
 `tags.delete(id, {}, {}, scoped)`, whose options sit one position too late), a key the method does not
 accept, a namespace or `includeGlobal` on a v1 client, a malformed namespace, or an id of `""`, `.` or
 `..`. Its `reason` names the defect and its `fix` says what to change.
@@ -207,11 +208,12 @@ as `startOffset` to resume. [`docs/api.md`](docs/api.md#walking-every-page) has 
 | Resource | Status |
 | -------- | ------ |
 | Vocabularies (`client.vocabularies`) | ✅ create / get / list / walk / update / delete |
-| Tags (`client.tags`) | ✅ create / get / list / walk / update / delete, listAliases / walkAliases, listResources / walkResources, resolve |
+| Tags (`client.tags`) | ✅ create / get / list / walk / update / delete, listAliases / walkAliases, listResources / walkResources, listAuditLogs / walkAuditLogs, resolve |
 | Tag aliases (`client.aliases`) | ✅ create / get / list / walk / update / delete |
 | Assignments (`client.assignments`) | ✅ create / remove / bulkAssign / bulkRemove |
-| Resource tags (`client.resources`) | ✅ listTags / walkTags / replaceTags |
-| Audit logs, health | 🚧 see [`docs/roadmap.md`](docs/roadmap.md) |
+| Resource tags (`client.resources`) | ✅ listTags / walkTags / replaceTags, listAuditLogs / walkAuditLogs |
+| Audit logs (`client.auditLogs`, scope `audit:read`) | ✅ list / walk |
+| Health | 🚧 see [`docs/roadmap.md`](docs/roadmap.md) |
 
 ## Common commands
 

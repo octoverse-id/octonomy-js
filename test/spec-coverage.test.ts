@@ -12,9 +12,6 @@ import { OPERATIONS } from "../src/operations";
 
 /** Spec operations no SDK method implements yet, with the PR that adds each. */
 const PENDING: Record<string, string> = {
-  "GET /audit-logs": "PR 5",
-  "GET /tags/{tag_id}/audit-logs": "PR 5",
-  "GET /resources/{resource_type}/{resource_id}/audit-logs": "PR 5",
   "GET /health/live": "PR 6",
   "GET /health/ready": "PR 6",
 };
@@ -255,8 +252,8 @@ describe("spec coverage (decision 12, ENG-47)", () => {
   });
 
   it("has the same operations in v1, each with a subset of v2's inputs", () => {
-    // So covering v2 covers v1: v2 only adds include_global and the
-    // namespace headers.
+    // So covering v2 covers v1: v2 only adds include_global, the namespace
+    // headers and, on several routes, a query application_id.
     const byKey = new Map(v2.map((operation) => [operation.key, operation]));
     for (const operation of v1) {
       const twin = byKey.get(operation.key);

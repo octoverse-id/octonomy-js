@@ -5,6 +5,7 @@ import { baseUrlDefect, headerValueDefect, isPlainObject, typeOf } from "./guard
 import { type ApiVersion, Caller } from "./operation";
 import { TagAliasService } from "./resources/aliases";
 import { AssignmentService } from "./resources/assignments";
+import { AuditLogService } from "./resources/audit-logs";
 import { ResourceService } from "./resources/resources";
 import { TagService } from "./resources/tags";
 import { VocabularyService } from "./resources/vocabularies";
@@ -91,8 +92,10 @@ export class Octonomy {
   readonly aliases: TagAliasService;
   /** Assigns tags to the caller's resources, and removes them. */
   readonly assignments: AssignmentService;
-  /** Reads and sets the tags on one of the caller's resources. */
+  /** Reads and sets the tags on one of the caller's resources, and reads its history. */
   readonly resources: ResourceService;
+  /** Reads the audit log, the record of each change to the tenant's data (scope `audit:read`). */
+  readonly auditLogs: AuditLogService;
   readonly #apiVersion: ApiVersion;
 
   /** @throws OctonomyConfigError when the configuration is invalid. */
@@ -115,6 +118,7 @@ export class Octonomy {
     this.aliases = new TagAliasService(caller);
     this.assignments = new AssignmentService(caller);
     this.resources = new ResourceService(caller);
+    this.auditLogs = new AuditLogService(caller);
   }
 
   /** The API surface every request of this client uses (`/api/v1` or `/api/v2`). */
