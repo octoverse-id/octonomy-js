@@ -136,7 +136,7 @@ readme_prose() { printf 'A new paragraph.\n' >>"$repo/README.md"; }
 readme_deleted() { rm "$repo/README.md"; }
 readme_link_main() { perl -pi -e 's{/blob/v1\.0\.0/}{/blob/main/}' "$repo/README.md"; }
 readme_link_target() { perl -pi -e 's{/docs/guide\.md}{/docs/api.md}' "$repo/README.md"; }
-record_row() { mkdir -p "$repo/docs" && printf '| `1.0.0-rc.2` | 2026-12-22 |\n' >>"$repo/docs/release.md"; }
+record_row() { mkdir -p "$repo/docs" && printf '| 1.0.0-rc.2 | 2026-12-22 |\n' >>"$repo/docs/release.md"; }
 other_doc() { mkdir -p "$repo/docs" && printf 'A late guide edit.\n' >>"$repo/docs/guide.md"; }
 promote "version-only" 0 noop
 promote "a new source file" 1 code_change
