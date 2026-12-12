@@ -38,8 +38,9 @@ import { VERSION } from "./version";
 /**
  * When resending the same request unchanged is safe:
  * - `never`;
- * - `if-idempotent`: for a read (or another idempotent operation);
- * - `if-no-side-effects`: for a read, or a write that never reached the server;
+ * - `if-idempotent`: for an idempotent call: a read, or an
+ *   `assignments.create` naming `tagId`;
+ * - `if-no-side-effects`: for an idempotent call, or a write that never reached the server;
  * - `by-status`: as `if-idempotent` for 429 and 5xx, else never.
  */
 export type RetryPolicy = "never" | "if-idempotent" | "if-no-side-effects" | "by-status";
@@ -736,13 +737,14 @@ function noEnvelopeFix(context: RequestContext, status: number): string {
   if (status === 429) {
     return (
       "slow down: the server or a proxy is rate-limiting this client. Wait before " +
-      "resending; a read can be resent unchanged."
+      "resending, and resend unchanged only when `retryable` is true."
     );
   }
   if (status >= 500) {
     return (
       "the server, or something in front of it, failed without the Octonomy error " +
-      "envelope; check the server's health and any proxy, then resend a read later."
+      "envelope; check the server's health and any proxy, then resend later if `retryable` " +
+      "is true, or re-read first if it is not."
     );
   }
   if (status === 401 || status === 403) {

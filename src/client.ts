@@ -4,6 +4,7 @@ import type { FetchLike } from "./fetch";
 import { baseUrlDefect, headerValueDefect, isPlainObject, typeOf } from "./guards";
 import { type ApiVersion, Caller } from "./operation";
 import { TagAliasService } from "./resources/aliases";
+import { AssignmentService } from "./resources/assignments";
 import { TagService } from "./resources/tags";
 import { VocabularyService } from "./resources/vocabularies";
 import { Transport } from "./transport";
@@ -87,6 +88,8 @@ export class Octonomy {
   readonly tags: TagService;
   /** Manages tag aliases: alternate slugs that resolve to a canonical tag. */
   readonly aliases: TagAliasService;
+  /** Assigns tags to the caller's resources, and removes them. */
+  readonly assignments: AssignmentService;
   readonly #apiVersion: ApiVersion;
 
   /** @throws OctonomyConfigError when the configuration is invalid. */
@@ -107,6 +110,7 @@ export class Octonomy {
     this.vocabularies = new VocabularyService(caller);
     this.tags = new TagService(caller);
     this.aliases = new TagAliasService(caller);
+    this.assignments = new AssignmentService(caller);
   }
 
   /** The API surface every request of this client uses (`/api/v1` or `/api/v2`). */

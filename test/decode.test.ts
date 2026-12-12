@@ -77,6 +77,21 @@ const ALIAS: Record<string, Kind> = {
   updated_at: "date",
 };
 
+const ASSIGNMENT: Record<string, Kind> = {
+  id: "string",
+  tenant_id: "string",
+  application_id: "string",
+  namespace_type: "namespace",
+  namespace_id: "namespace",
+  tag_id: "string",
+  resource_type: "string",
+  resource_id: "string",
+  assigned_by: "nullable",
+  assigned_at: "date",
+};
+
+const ASSIGN = { applicationId: "a", resourceType: "product", resourceId: "r" };
+
 const PAGINATION: Record<string, Kind> = {
   limit: "count",
   offset: "count",
@@ -134,6 +149,8 @@ interface Subject {
   label: string;
   fields: Record<string, Kind>;
   call: (client: ReturnType<typeof makeClient>["client"]) => Promise<unknown>;
+  /** A write: its response failing to decode means it was applied (`complete`). */
+  write?: true;
 }
 
 const subjects: Subject[] = [];
@@ -212,6 +229,46 @@ for (const version of ["v1", "v2"] as const) {
       call: (client) => client.tags.resolve({ slug: "x" }),
     },
     {
+      name: `${version} assignment`,
+      write: true,
+      captured: fixture(`${version}/tag-assignments/create`),
+      version,
+      at: ["data"],
+      label: "data",
+      fields: ASSIGNMENT,
+      call: (client) => client.assignments.create({ ...ASSIGN, tagId: "t" }),
+    },
+    {
+      name: `${version} bulk-assign result`,
+      write: true,
+      captured: fixture(`${version}/tag-assignments/bulk-assign`),
+      version,
+      at: ["data"],
+      label: "data",
+      fields: { created: "count", existing: "count", skipped: "count" },
+      call: (client) => client.assignments.bulkAssign({ ...ASSIGN, tagIds: ["t"] }),
+    },
+    {
+      name: `${version} bulk-assign result's assignment`,
+      write: true,
+      captured: fixture(`${version}/tag-assignments/bulk-assign`),
+      version,
+      at: ["data", "assignments", 1],
+      label: "data.assignments[1]",
+      fields: ASSIGNMENT,
+      call: (client) => client.assignments.bulkAssign({ ...ASSIGN, tagIds: ["t"] }),
+    },
+    {
+      name: `${version} bulk-remove result`,
+      write: true,
+      captured: fixture(`${version}/tag-assignments/bulk-remove`),
+      version,
+      at: ["data"],
+      label: "data",
+      fields: { removed: "count" },
+      call: (client) => client.assignments.bulkRemove({ ...ASSIGN, tagIds: ["t"] }),
+    },
+    {
       name: `${version} vocabulary list row`,
       captured: fixture(`${version}/vocabularies/list`),
       version,
@@ -248,9 +305,14 @@ describe.each(subjects)("decoding a $name", (subject) => {
   const wire = wireObject(subject);
   const present = Object.entries(subject.fields).filter(([key]) => key in wire);
   // A dropped key reads as null only where the server omits it: parent_id and
-  // vocabulary_id, and the namespace pair v1 strips.
+  // vocabulary_id, and the namespace pair v1 strips. Dropping an object's only
+  // key (a bulk-remove result's `removed`) leaves `{}`, which one() refuses as
+  // no resource at all, `envelope` (test/assignments.test.ts).
   const dropRejects = present.filter(
-    ([, kind]) => kind !== "omittable" && !(kind === "namespace" && subject.version === "v1"),
+    ([, kind]) =>
+      kind !== "omittable" &&
+      !(kind === "namespace" && subject.version === "v1") &&
+      Object.keys(wire).length > 1,
   );
 
   it("covers every declared field the fixture carries", () => {
@@ -269,7 +331,7 @@ describe.each(subjects)("decoding a $name", (subject) => {
 
     expect(error.reason).toBe("decode");
     expect(error.message).toContain(`: ${subject.label}.${key}: missing (expected `);
-    expect(error.sideEffects).toBe("none");
+    expect(error.sideEffects).toBe(subject.write ? "complete" : "none");
   });
 
   it.each(

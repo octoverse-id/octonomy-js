@@ -1,0 +1,39 @@
+{
+    "request": {
+        "method": "POST",
+        "path": "/api/v2/tag-assignments/bulk-assign",
+        "query": {},
+        "credential": "wildcard",
+        "headers": {
+            "X-Tenant-ID": "harness-tenant"
+        },
+        "body": {
+            "application_id": "harness-app",
+            "resource_type": "product",
+            "resource_id": "js-capture-bulk",
+            "tag_ids": [
+                "00000000-0000-4000-8000-000000000001",
+                "00000000-0000-4000-8000-000000000002"
+            ]
+        }
+    },
+    "response": {
+        "status": 400,
+        "headers": {
+            "Content-Type": "application/json",
+            "X-Request-ID": "req_00000000000000000000000000000007"
+        },
+        "body": {
+            "error": {
+                "code": "validation_error",
+                "message": "Request validation failed.",
+                "details": {
+                    "tag_ids": [
+                        "Unknown tag ids: 00000000-0000-4000-8000-000000000002"
+                    ]
+                },
+                "request_id": "req_00000000000000000000000000000007"
+            }
+        }
+    }
+}

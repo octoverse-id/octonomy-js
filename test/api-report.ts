@@ -225,39 +225,67 @@ export function renderModels(
       returnedBy.set(model, [...(returnedBy.get(model) ?? []), method.name]);
     }
   }
-  const blocks = [...returnedBy].map(([model, names]) => {
-    const nodes = declarations.find((entry) => entry.name === model)?.nodes ?? [];
-    const returned = `Returned by ${names.map((name) => `\`${name}\``).join(", ")}.`;
-    // A discriminated union (TagResolution) ties each field's type to the
-    // discriminant, which a field table cannot show: it is shown as declared.
-    const alias = nodes.find(ts.isTypeAliasDeclaration);
-    if (alias !== undefined) {
-      const declared = alias.getText(alias.getSourceFile()).replace(/^export /, "");
-      return [`### \`${model}\``, "", returned, "", "```ts", declared, "```"].join("\n");
+  const interfaceOf = (model: string) =>
+    declarations.find((entry) => entry.name === model)?.nodes.find(ts.isInterfaceDeclaration);
+  // A model no method returns, held in one that a method does (Assignment, in
+  // BulkAssignResult), gets a table of its own after them.
+  const nestedIn = new Map<string, string[]>();
+  const queue = [...returnedBy.keys()];
+  for (let i = 0; i < queue.length; i++) {
+    const holder = queue[i] ?? "";
+    const node = interfaceOf(holder);
+    for (const member of node?.members.filter(ts.isPropertySignature) ?? []) {
+      const held = (member.type?.getText(node?.getSourceFile()) ?? "").replace(
+        /(\[\]| \| null)$/,
+        "",
+      );
+      if (returnedBy.has(held) || interfaceOf(held) === undefined) {
+        continue;
+      }
+      if (!nestedIn.has(held)) {
+        queue.push(held);
+      }
+      const holders = nestedIn.get(held) ?? [];
+      nestedIn.set(held, holders.includes(holder) ? holders : [...holders, holder]);
     }
-    const node = nodes.find(ts.isInterfaceDeclaration);
-    if (node === undefined) {
-      throw new Error(`${model} is not an exported interface or type`);
-    }
-    const file = node.getSourceFile();
-    const rows = node.members.filter(ts.isPropertySignature).map((member) => {
-      const name = member.name.getText(file) + (member.questionToken ? "?" : "");
-      return `| \`${name}\` | ${cell(member.type?.getText(file) ?? "unknown")} |`;
-    });
-    return [
-      `### \`${model}\``,
-      "",
-      returned,
-      "",
-      "| Field | Type |",
-      "| ----- | ---- |",
-      ...rows,
-    ].join("\n");
-  });
+  }
+  const named = (names: readonly string[]) => names.map((name) => `\`${name}\``).join(", ");
+  const blocks = [
+    ...[...returnedBy].map(([model, names]) =>
+      modelBlock(declarations, model, `Returned by ${named(names)}.`),
+    ),
+    ...[...nestedIn].map(([model, holders]) =>
+      modelBlock(declarations, model, `Held in ${named(holders)}.`),
+    ),
+  ];
   return [
-    "The models the methods return, with each field's declared type. `test/api-report.test.ts` checks",
-    "these tables against the declarations the compiler emits.",
+    "The models the methods return, and the models they hold, with each field's declared type.",
+    "`test/api-report.test.ts` checks these tables against the declarations the compiler emits.",
     "",
     blocks.join("\n\n"),
   ].join("\n");
+}
+
+/** One model's heading, its note and its fields. */
+function modelBlock(declarations: readonly Exported[], model: string, note: string): string {
+  const nodes = declarations.find((entry) => entry.name === model)?.nodes ?? [];
+  // A discriminated union (TagResolution) ties each field's type to the
+  // discriminant, which a field table cannot show: it is shown as declared.
+  const alias = nodes.find(ts.isTypeAliasDeclaration);
+  if (alias !== undefined) {
+    const declared = alias.getText(alias.getSourceFile()).replace(/^export /, "");
+    return [`### \`${model}\``, "", note, "", "```ts", declared, "```"].join("\n");
+  }
+  const node = nodes.find(ts.isInterfaceDeclaration);
+  if (node === undefined) {
+    throw new Error(`${model} is not an exported interface or type`);
+  }
+  const file = node.getSourceFile();
+  const rows = node.members.filter(ts.isPropertySignature).map((member) => {
+    const name = member.name.getText(file) + (member.questionToken ? "?" : "");
+    return `| \`${name}\` | ${cell(member.type?.getText(file) ?? "unknown")} |`;
+  });
+  return [`### \`${model}\``, "", note, "", "| Field | Type |", "| ----- | ---- |", ...rows].join(
+    "\n",
+  );
 }

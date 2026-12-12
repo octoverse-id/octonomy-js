@@ -62,11 +62,25 @@ export type Fields<P> = { readonly [K in keyof Required<P>]: Field };
  */
 export type Decode<T> = (raw: Raw) => T;
 
+/** What a single-resource decoder learns of its response besides the body. */
+export interface ResponseFacts {
+  /** The 2xx status: one of the operation's success statuses. */
+  readonly status: number;
+}
+
+/**
+ * Decodes the resource under `{data}`, given its response's facts too: an
+ * operation with two success statuses reads which one it got, as
+ * `assignments.create` does to report whether it made the assignment (201)
+ * or found it (200) (ENG-25). Any `Decode<T>` fits.
+ */
+export type DecodeOne<T> = (raw: Raw, response: ResponseFacts) => T;
+
 /** How an operation reads its 2xx. */
 export type Reader<R> = (transport: Transport, request: PreparedRequest) => Promise<R>;
 
 /** A single resource under `{data}`. */
-export function one<T>(decode: Decode<T>): Reader<T> {
+export function one<T>(decode: DecodeOne<T>): Reader<T> {
   return (transport, request) => transport.one(request, decode);
 }
 
@@ -102,11 +116,17 @@ export interface Operation<R> {
   /** The statuses that count as success. */
   readonly success: readonly number[];
   /**
-   * True when resending the request unchanged is safe: reads only, for now. A
-   * PATCH or DELETE is not, since a write between two attempts would be
-   * overwritten or hidden.
+   * True when resending the request unchanged is safe, which sets whether an
+   * error is `retryable`. A read is. A write is not: its first attempt may
+   * have been applied, and a resend after an unknown outcome can overwrite or
+   * undo what another writer did in between. The plan's one exception (ENG-4)
+   * is decided per call by a predicate on the params: `assignments.create`
+   * naming `tagId`, which the server runs as a get-or-create, so a resend
+   * finds the assignment the first attempt made rather than making another.
+   * A create by alias is not idempotent, since the alias may be re-pointed
+   * between the attempts (ENG-40).
    */
-  readonly idempotent: boolean;
+  readonly idempotent: boolean | ((params: Readonly<Record<string, unknown>>) => boolean);
   /**
    * For a write, the call that shows whether it was applied, with `{segment}`
    * placeholders (e.g. `tags.get({id})`); null for a read. Error messages name
@@ -125,7 +145,7 @@ export function operation<P, R>(spec: {
   fields: Fields<P>;
   paramsRequired?: boolean;
   success: readonly number[];
-  idempotent: boolean;
+  idempotent: boolean | ((params: Partial<P>) => boolean);
   reread: string | null;
   read: Reader<R>;
 }): Operation<R> {
@@ -137,7 +157,9 @@ export function operation<P, R>(spec: {
     fields: spec.fields as Readonly<Record<string, Field>>,
     paramsRequired: spec.paramsRequired ?? false,
     success: spec.success,
-    idempotent: spec.idempotent,
+    // The predicate reads only declared keys; a params object with any other
+    // key is refused before the request is sent, so the cast cannot mislead.
+    idempotent: spec.idempotent as Operation<R>["idempotent"],
     reread: spec.reread,
     read: spec.read,
   };
@@ -269,7 +291,7 @@ export class Caller {
       operation: op.name,
       method: op.method,
       path,
-      idempotent: op.idempotent,
+      idempotent: idempotentFor(op, args[paramsAt]),
       success: op.success,
       reread: rereadFor(op, args),
       label: `${op.method} /api/${this.#apiVersion}/${path}`,
@@ -527,6 +549,14 @@ function walkCount(
     );
   }
   return value;
+}
+
+/** Whether this call is safe to resend unchanged; see `Operation.idempotent`. */
+function idempotentFor(op: Operation<unknown>, params: unknown): boolean {
+  if (typeof op.idempotent === "boolean") {
+    return op.idempotent;
+  }
+  return op.idempotent(isPlainObject(params) ? params : {});
 }
 
 /** The operation's re-read call with its path segments filled in, e.g. `tags.get("tag_1")`. */

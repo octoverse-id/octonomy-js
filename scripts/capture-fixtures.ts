@@ -26,7 +26,7 @@
  * not as a conforming one would (the contract moved), 2 on bad usage.
  */
 
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
@@ -392,6 +392,28 @@ async function capture(c: Capture): Promise<void> {
     method: "GET",
     path: "/api/v2/tag-resolution",
     query: { slug: "red" },
+  });
+
+  // assignments.remove of an assignment that does not exist answers 204, as
+  // for one that does (octonomy/assignments/services.py, remove_tag_assignment),
+  // so remove() cannot say whether it deleted anything (ENG-32). The scope
+  // probe is a shared, active tag nothing is assigned to.
+  const resource = { application_id: app, resource_type: "product" };
+  await c.call({
+    name: "v2/tag-assignments/remove-missing",
+    expect: 204,
+    method: "DELETE",
+    path: "/api/v2/tag-assignments",
+    body: { ...resource, tag_id: id, resource_id: "js-capture-unassigned" },
+  });
+  // bulkAssign is all or nothing: one unknown tag id fails the call and
+  // assigns nothing, the known tag included (get_assignable_tags).
+  await c.call({
+    name: "v2/tag-assignments/bulk-assign-unknown-tag",
+    expect: 400,
+    method: "POST",
+    path: "/api/v2/tag-assignments/bulk-assign",
+    body: { ...resource, resource_id: "js-capture-bulk", tag_ids: [id, randomUUID()] },
   });
 }
 

@@ -54,7 +54,12 @@ stays a faithful, ergonomic client.
 - Services read a 2xx only through `Transport.one()` (single resource, unwraps `{data: {...}}`),
   `many()` (lists, `{data, pagination}` → `Page<T>`) or `none()` (204). None of them returns a raw
   body; a 2xx missing its envelope throws `OctonomyMalformedResponseError`. Never add a method that
-  hands a service the raw body.
+  hands a service the raw body. `one()` also hands its decoder the status, so an operation with two
+  success statuses reports which it got (`assignments.create`: `created` is true on 201, false on
+  200); a 2xx outside an entry's `success` list is `unexpected_status`.
+- An entry's `idempotent` is true for a read; a predicate on the params decides it per call where
+  resending depends on the input (`assignments.create` is idempotent only when it names `tagId`).
+  It sets whether an error is `retryable`, so never mark a write idempotent without that reason.
 - Every request goes through `Transport`, which owns the timeout (default 30 s, covering the body),
   the caller's `signal` and the redaction rule: an `OctonomyTransportError` never chains the
   underlying error, which can hold the `Authorization` header, and copies only an allowlisted error

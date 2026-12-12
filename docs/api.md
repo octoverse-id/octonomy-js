@@ -45,6 +45,8 @@ Method names follow one verb rule:
 | `update` | Changes the fields of one resource by id; only the keys you set are sent. |
 | `delete` | Deactivates one resource by id (Octonomy never hard-deletes a tag, vocabulary or alias). |
 | `resolve` | Finds the one resource a slug names (`tags.resolve`). |
+| `remove` | Detaches a tag from a resource: `assignments.remove` deletes one assignment. |
+| `bulkAssign`, `bulkRemove` | The batch writes: several tags on one resource in one call. |
 
 A method on one resource's sub-collection names it after the verb: `tags.listAliases(tagId)` and
 `tags.walkAliases(tagId)` read the aliases of one tag.
@@ -74,6 +76,10 @@ A method on one resource's sub-collection names it after the verb: `tags.listAli
 | `client.aliases.walk(params?, options?)` | GET | `/tag-aliases` | query: as `list()`, with `pageSize` → `limit` and `startOffset` → `offset` in place of those two; one request per page |
 | `client.aliases.update(id, params, options?)` | PATCH | `/tag-aliases/{id}` | query: `applicationId`; body: `tagId`, `name`, `slug`, `metadata`, `isActive`, all optional |
 | `client.aliases.delete(id, params?, options?)` | DELETE | `/tag-aliases/{id}` | query: `applicationId` |
+| `client.assignments.create(params, options?)` | POST | `/tag-assignments` | body: `applicationId`, `resourceType`, `resourceId`, exactly one of `tagId`, `aliasId` → `alias_id`, `aliasSlug` → `alias_slug`, and `assignedBy` |
+| `client.assignments.remove(params, options?)` | DELETE | `/tag-assignments` | body: `applicationId`, `tagId`, `resourceType`, `resourceId`, all required |
+| `client.assignments.bulkAssign(params, options?)` | POST | `/tag-assignments/bulk-assign` | body: `applicationId`, `resourceType`, `resourceId`, `tagIds` → `tag_ids`, `aliasSlugs` → `alias_slugs` (one or both), `assignedBy` |
+| `client.assignments.bulkRemove(params, options?)` | POST | `/tag-assignments/bulk-remove` | body: `applicationId`, `resourceType`, `resourceId`, `tagIds` |
 
 Each camelCase key maps to its snake_case wire name (`applicationId` → `application_id`,
 `includeShared` → `include_shared`); `query` maps to `q`. Query booleans serialize to
@@ -81,7 +87,8 @@ Each camelCase key maps to its snake_case wire name (`applicationId` → `applic
 (clearing the field on update). `includeGlobal` is v2-only.
 
 `applicationId` is a body field on `create()`, where it sets the new resource's application, and a
-query parameter everywhere else, where it scopes the call to that application. A token granted only
+query parameter everywhere else, where it scopes the call to that application. On the assignment
+writes it is a required body field: it names the application the assignment belongs to. A token granted only
 some applications must name one; the server answers 400 `application_mismatch` otherwise. A
 resource's application cannot change (the server answers 409 `scope_immutable`), so `update()` never
 sends it in the body.
@@ -115,6 +122,10 @@ table against the declarations the compiler emits.
 | `aliases.walk` | — | `TagAliasWalkParams`, optional | `AsyncIterableIterator<TagAlias>` |
 | `aliases.update` | `id: string` | `TagAliasUpdateParams` | `Promise<TagAlias>` |
 | `aliases.delete` | `id: string` | `TagAliasDeleteParams`, optional | `Promise<void>` |
+| `assignments.create` | — | `AssignmentCreateParams` | `Promise<AssignmentCreateResult>` |
+| `assignments.remove` | — | `AssignmentRemoveParams` | `Promise<void>` |
+| `assignments.bulkAssign` | — | `BulkAssignParams` | `Promise<BulkAssignResult>` |
+| `assignments.bulkRemove` | — | `BulkRemoveParams` | `Promise<BulkRemoveResult>` |
 
 ## Scoped calls
 
@@ -149,14 +160,20 @@ await client.aliases.list({ ...app, tagId }, scoped);
 for await (const alias of client.aliases.walk({ ...app, tagId }, scoped)) console.log(alias.slug);
 await client.aliases.update(aliasId, { ...app, name: "Promotion" }, scoped);
 await client.aliases.delete(aliasId, app, scoped);
+
+const sku = { ...app, resourceType: "product", resourceId: "sku-42" };
+await client.assignments.create({ ...sku, tagId }, scoped);
+await client.assignments.remove({ ...sku, tagId }, scoped);
+await client.assignments.bulkAssign({ ...sku, tagIds: [tagId], aliasSlugs: ["promo"] }, scoped);
+await client.assignments.bulkRemove({ ...sku, tagIds: [tagId] }, scoped);
 ```
 
 `tags.resolve` searches the request's scope ladder, most specific first: the namespace with the
 application, then the application's global rows, then the tenant-shared ones; without `applicationId`
 only the tenant-shared rows are searched. A namespaced request reaches the global rows only when it
 opts in (`includeGlobal`, or `scope: "global"`). `type` narrows the canonical tags matched; a match
-through an alias is not filtered by it, so check `tag.type` when the type matters. A canonical tag wins over an
-alias with the same slug. A slug that matches nothing is a `ValidationError` whose `details` carry
+through an alias is not filtered by it, so check `tag.type` when the type matters. A canonical tag
+wins over an alias with the same slug. A slug that matches nothing is a `ValidationError` whose `details` carry
 `slug`, not a `NotFoundError`.
 
 ## Walking every page
@@ -191,8 +208,8 @@ for await (const tag of client.tags.walk({ type: "label" })) {
 
 ## Models
 
-The models the methods return, with each field's declared type. `test/api-report.test.ts` checks
-these tables against the declarations the compiler emits.
+The models the methods return, and the models they hold, with each field's declared type.
+`test/api-report.test.ts` checks these tables against the declarations the compiler emits.
 
 ### `Vocabulary`
 
@@ -271,6 +288,51 @@ type TagResolution = {
 };
 ```
 
+### `AssignmentCreateResult`
+
+Returned by `assignments.create`.
+
+| Field | Type |
+| ----- | ---- |
+| `assignment` | `Assignment` |
+| `created` | `boolean` |
+
+### `BulkAssignResult`
+
+Returned by `assignments.bulkAssign`.
+
+| Field | Type |
+| ----- | ---- |
+| `created` | `number` |
+| `existing` | `number` |
+| `skipped` | `number` |
+| `assignments` | `Assignment[]` |
+
+### `BulkRemoveResult`
+
+Returned by `assignments.bulkRemove`.
+
+| Field | Type |
+| ----- | ---- |
+| `removed` | `number` |
+
+### `Assignment`
+
+Held in `AssignmentCreateResult`, `BulkAssignResult`.
+
+| Field | Type |
+| ----- | ---- |
+| `id` | `string` |
+| `tenantId` | `string` |
+| `applicationId` | `string` |
+| `namespaceType` | `string \| null` |
+| `namespaceId` | `string \| null` |
+| `tagId` | `string` |
+| `resourceType` | `string` |
+| `resourceId` | `string` |
+| `assignedBy` | `string \| null` |
+| `assignedAt` | `Date` |
+
 ## Refusals
 
 A call the SDK can tell is wrong rejects with `OctonomyUsageError` before any I/O. Its `reason` is one
@@ -288,6 +350,11 @@ browser runtime without `allowBrowser: true`). Neither error shows the token or 
   `namespaceId` (both null outside a namespace, and always null on v1).
 - **List:** `Page<T>` = `{ data: T[]; pagination: { limit, offset, count, next, previous } }`.
 - **Delete:** resolves to `void` (deactivation on the server).
+- **Assignments:** `create()` resolves to `{ assignment, created }`: `created` is true on the
+  server's 201 and false on its 200, when the tag was already on the resource. `remove()` resolves to
+  `void`, also when no such assignment existed: the server answers 204 either way. The bulk writes
+  resolve to their counts (`BulkAssignResult`, `BulkRemoveResult`); the spec documents an array and
+  no body, and the SDK follows the server ([spec-divergences.md](spec-divergences.md)).
 - **Errors:** `{ error: { code, message, details, request_id } }` → a typed `ApiError` subclass.
 - **Malformed 2xx:** a success response missing its `{data}` / `{data, pagination}` envelope throws
   `OctonomyMalformedResponseError` (`statusCode`, `requestId` from the `X-Request-ID` header) instead
@@ -324,4 +391,4 @@ and SDK reason with its Fix and retry policy.
 
 ## Not yet implemented
 
-Tag assignments (incl. bulk), resource tags, audit logs, and health — see [roadmap.md](roadmap.md).
+Resource tags, audit logs, and health — see [roadmap.md](roadmap.md).

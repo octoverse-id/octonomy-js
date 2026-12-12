@@ -16,7 +16,9 @@ request also carry `context` (the request, never the token, headers or body), `s
 - `sideEffects: "unknown"`: the write may or may not have been applied: a timeout, a network
   failure after sending, a 5xx, or a response without the Octonomy envelope. The message names
   the read to run before retrying.
-- `retryable` is true only when resending the request unchanged is safe. The SDK never retries
+- `retryable` is true only when resending the request unchanged is safe. An idempotent call is
+  a read, or an `assignments.create` naming its tag by `tagId`: a create by alias is not, since
+  the alias may be re-pointed between two attempts. The SDK never retries
   on its own. Each entry below states its policy.
 
 ## Server error codes
@@ -156,7 +158,7 @@ request also carry `context` (the request, never the token, headers or body), `s
 - **Class:** by HTTP status (`NotFoundError` for 404, …, else `ApiError`)
 - **Meaning:** The server sent an error code this SDK release does not know. The class follows the status.
 - **Fix:** Report the code and the request id to the Octonomy operator, and upgrade the SDK if a newer release knows the code.
-- **Retryable:** for a read on 429 or a 5xx; never otherwise.
+- **Retryable:** for an idempotent call on 429 or a 5xx; never otherwise.
 
 <a id="response-status-no_envelope"></a>
 
@@ -165,7 +167,7 @@ request also carry `context` (the request, never the token, headers or body), `s
 - **Class:** by HTTP status (`NotFoundError` for 404, …, else `ApiError`)
 - **Meaning:** A non-2xx without the Octonomy error envelope: a proxy, a load balancer, or a path the server does not route. `code` is derived from the status (`not_found` for 404, `http_<status>` where none applies).
 - **Fix:** Check that `baseUrl` is the Octonomy server's origin and that nothing in front of it answers for it; a server older than 2.0.0 has no `/api/v2`.
-- **Retryable:** for a read on 429 or a 5xx; never otherwise.
+- **Retryable:** for an idempotent call on 429 or a 5xx; never otherwise.
 
 ## Transport errors (`OctonomyTransportError`)
 
@@ -176,7 +178,7 @@ request also carry `context` (the request, never the token, headers or body), `s
 - **Class:** `OctonomyTransportError`
 - **Meaning:** The connection failed before a complete response arrived; `causeCode` names the platform error.
 - **Fix:** Check that `baseUrl` is reachable from this host: DNS, TLS, firewalls and any proxy between them (see the README's Proxies section).
-- **Retryable:** for a read, or a write whose `sideEffects` is `"none"`.
+- **Retryable:** for an idempotent call, or a write whose `sideEffects` is `"none"`.
 
 <a id="transport-timeout"></a>
 
@@ -185,7 +187,7 @@ request also carry `context` (the request, never the token, headers or body), `s
 - **Class:** `OctonomyTransportError`
 - **Meaning:** The client's `timeout` elapsed before the whole response, body included, arrived.
 - **Fix:** Raise `timeout` if the server is slow but healthy, or check the network path to it.
-- **Retryable:** for a read, or a write whose `sideEffects` is `"none"`.
+- **Retryable:** for an idempotent call, or a write whose `sideEffects` is `"none"`.
 
 <a id="transport-aborted"></a>
 

@@ -475,9 +475,9 @@ const GROUP_TITLES: Record<ErrorEntry["group"], string> = {
 
 const RETRY_TEXT: Record<RetryPolicy, string> = {
   never: "never: resending unchanged fails the same way",
-  "if-idempotent": "for a read only",
-  "if-no-side-effects": 'for a read, or a write whose `sideEffects` is `"none"`',
-  "by-status": "for a read on 429 or a 5xx; never otherwise",
+  "if-idempotent": "for an idempotent call only",
+  "if-no-side-effects": 'for an idempotent call, or a write whose `sideEffects` is `"none"`',
+  "by-status": "for an idempotent call on 429 or a 5xx; never otherwise",
 };
 
 function capitalize(text: string): string {
@@ -505,7 +505,9 @@ function renderErrorsDoc(): string {
     '- `sideEffects: "unknown"`: the write may or may not have been applied: a timeout, a network',
     "  failure after sending, a 5xx, or a response without the Octonomy envelope. The message names",
     "  the read to run before retrying.",
-    "- `retryable` is true only when resending the request unchanged is safe. The SDK never retries",
+    "- `retryable` is true only when resending the request unchanged is safe. An idempotent call is",
+    "  a read, or an `assignments.create` naming its tag by `tagId`: a create by alias is not, since",
+    "  the alias may be re-pointed between two attempts. The SDK never retries",
     "  on its own. Each entry below states its policy.",
     "",
   ];

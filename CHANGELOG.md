@@ -104,6 +104,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   signature, scoped-call and model tables in `docs/api.md`, checked against the declarations.
 - `docs/spec-divergences.md`, recording where the server 3.2.2 differs from its generated specs,
   and the vendored v2 spec `docs/openapi-v2.yaml` beside v1's, both byte-identical to server `v3.2.2`.
+- Tag assignments ([#70](https://github.com/octoverse-id/octonomy-js/issues/70)):
+  - `client.assignments` (`AssignmentService`): `create()`, `remove()`, `bulkAssign()` and
+    `bulkRemove()`.
+  - `create()` names the tag by `tagId`, `aliasId` or `aliasSlug`, and resolves to
+    `{ assignment, created }`: `created` is true on the server's 201 and false on its 200, when the
+    tag was already on the resource. A create by `tagId` is idempotent, so its errors are
+    `retryable` as a read's are; a create by alias is not, since the alias may be re-pointed between
+    two attempts.
+  - `remove()` deletes one assignment and resolves also when there was none to remove; the bulk
+    writes resolve to their counts (`BulkAssignResult`, `BulkRemoveResult`).
 - Tag aliases and slug resolution ([#68](https://github.com/octoverse-id/octonomy-js/issues/68)):
   - `client.aliases` (`TagAliasService`) creates, gets, lists, walks, updates and deactivates aliases.
   - `tags.listAliases()` and `tags.walkAliases()` read one tag's aliases.

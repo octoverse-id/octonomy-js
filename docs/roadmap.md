@@ -1,8 +1,8 @@
 # Roadmap
 
-The foundation (transport, auth, errors, pagination) and the **Vocabularies**, **Tags** and **Tag
-aliases** resources, with slug resolution, are implemented. The resources below are queued for future work. Each is a self-contained unit that
-follows the established pattern.
+The foundation (transport, auth, errors, pagination) and the **Vocabularies**, **Tags**, **Tag
+aliases** (with slug resolution) and **Tag assignments** resources are implemented. The resources
+below are queued for future work. Each is a self-contained unit that follows the established pattern.
 
 ## How to add a resource (the recipe)
 
@@ -25,19 +25,6 @@ Copy `src/resources/tags.ts` (+ `test/tags.test.ts`) as the template, then:
    and capture any response the vendored corpus lacks with `make fixtures`.
 
 Each item below is a good single GitHub issue (`feature/<n>-<slug>`).
-
-## Tag assignments
-
-Link tags to external resources; idempotent writes (re-assigning returns 200, not 201). Schemas:
-`Assignment`, `AssignmentWrite`, `BulkAssign`, `BulkRemove`.
-
-- `client.assignments.create()` → POST `/tag-assignments`
-- `client.assignments.remove()` → DELETE `/tag-assignments`
-- `client.assignments.bulkAssign()` → POST `/tag-assignments/bulk-assign`
-- `client.assignments.bulkRemove()` → POST `/tag-assignments/bulk-remove`
-
-Note: assignment writes accept `tagId`, `aliasId`, or `aliasSlug`. Watch for the
-`application_mismatch` and `inactive_tag` error codes (already on `ErrorCode`).
 
 ## Resource tags
 

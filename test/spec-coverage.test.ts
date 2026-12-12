@@ -12,10 +12,6 @@ import { OPERATIONS } from "../src/operations";
 
 /** Spec operations no SDK method implements yet, with the PR that adds each. */
 const PENDING: Record<string, string> = {
-  "POST /tag-assignments": "PR 3",
-  "DELETE /tag-assignments": "PR 3",
-  "POST /tag-assignments/bulk-assign": "PR 3",
-  "POST /tag-assignments/bulk-remove": "PR 3",
   "GET /resources/{resource_type}/{resource_id}/tags": "PR 4",
   "POST /resources/{resource_type}/{resource_id}/tags": "PR 4",
   "GET /tags/{tag_id}/resources": "PR 4",
@@ -370,6 +366,14 @@ describe("spec coverage catches", () => {
       "tags.update: the spec's body application_id is not a field of the entry",
       "aliases.create: the spec's query application_id is not a field of the entry",
       "aliases.update: the spec's body application_id is not a field of the entry",
+      "assignments.create: the spec's query application_id is not a field of the entry",
+      "assignments.remove: the spec's query application_id is not a field of the entry",
+      "assignments.remove: body application_id is not in the spec",
+      "assignments.remove: body resource_type is not in the spec",
+      "assignments.remove: body resource_id is not in the spec",
+      "assignments.remove: body tag_id is not in the spec",
+      "assignments.bulkAssign: the spec's query application_id is not a field of the entry",
+      "assignments.bulkRemove: the spec's query application_id is not a field of the entry",
     ]);
   });
 });
