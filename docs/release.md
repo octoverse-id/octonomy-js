@@ -292,14 +292,30 @@ These cannot be automated. Record each one's date and result here when it is don
        packed placeholder before publishing;
      - an `index.js` that throws the README's sentence.
    - Then deprecate it with the placeholder message from the [stage table](#stages).
-   - *Status: not yet recorded.*
+   - *Status: recorded 2026-12-12.*
+     - Published: `0.0.0` was published by the owner at 2026-12-12T12:14:02Z, is on `latest`, and
+       is deprecated with the stage table's placeholder message.
+     - Contents: the tarball holds only `package.json` (no scripts, no dependencies,
+       `types: index.d.ts`), `README.md`, `index.js` and `index.d.ts`.
+     - Checked before publishing, with the packed tarball installed into a consumer project:
+       - `tsc` rejected `new Octonomy({...})` with an error quoting the placeholder sentence.
+       - `import` and `require` both threw that sentence.
+     - Registry: npm serves that tarball byte for byte, with integrity
+       `sha512-98OAy8tsEwD/95fG21HsAlXBRd1aqVSiUVJ99spent69X1hnmkVpscsADh6ob+EZCydaMMIqaVEm4kjnHAPkxA==`.
+     - Stub: npm's staged publishing also created a stub, `0.0.0-stage` (2026-12-12T12:08:53Z),
+       when the package was first staged. It holds only a `package.json` and a README, with no
+       code and no scripts, and is on no dist-tag.
 3. **npm trusted publishing**, before `v1.0.0-alpha.1` is pushed.
    - In npmjs.com, open the package's Settings → Trusted publishing. Choose GitHub Actions,
      repository `octoverse-id/octonomy-js`, workflow `publish.yml`, environment `npm`, and allow
      **staged publishing only**. Leave direct `npm publish` and the dist-tag permission off.
    - Then set the package's publishing access to "Require two-factor authentication and disallow
      tokens".
-   - *Status: not yet recorded.*
+   - *Status: recorded 2026-12-12, on the owner's confirmation; npm doesn't show either setting
+     publicly.*
+     - The trusted publisher is GitHub Actions, `octoverse-id/octonomy-js`, `publish.yml`,
+       environment `npm`, with staged publishing only.
+     - The package's publishing access is "Require two-factor authentication and disallow tokens".
 4. **GitHub environment and tag rulesets**, before `v1.0.0-alpha.1` is pushed.
    - Create environment `npm`, with deployment tags limited to `v*` and the owner as required
      reviewer.
