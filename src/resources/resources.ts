@@ -45,6 +45,7 @@ export interface ResourceTagsReplaceResult {
  * `applicationId` is required: a resource's tags are read in one application.
  */
 export interface ResourceTagsListParams extends ListOptions {
+  /** The application whose assignments are read. */
   applicationId: string;
   /** True also returns the assignments of inactive tags, which are hidden by default. */
   includeInactive?: boolean;

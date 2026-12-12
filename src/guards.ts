@@ -18,7 +18,7 @@ export interface Defect {
   fix: string;
 }
 
-/** The reserved namespace type the server keeps for tenant-shared rows. */
+/** The reserved namespace type the server keeps for global rows, outside any namespace. */
 export const RESERVED_NAMESPACE_TYPE = "global";
 
 /**

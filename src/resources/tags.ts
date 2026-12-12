@@ -19,6 +19,7 @@ import {
 export interface Tag {
   id: string;
   tenantId: string;
+  /** The tag's application; null shares it across the tenant. */
   applicationId: string | null;
   /**
    * The namespace the tag belongs to (v2), such as `{ type: "merchant", id }`
@@ -61,7 +62,7 @@ export interface TagCreateParams {
 export interface TagGetParams {
   /** Scopes the read to an application; a token granted only some applications must name one. */
   applicationId?: string;
-  /** v2 only: lets a namespaced read reach a global (tenant-shared) tag. */
+  /** v2 only: lets a namespaced read reach a global (outside any namespace) tag. */
   includeGlobal?: boolean;
 }
 
@@ -95,9 +96,17 @@ export interface TagDeleteParams {
 
 /** Filters and paging for the tag list. `query` maps to the server's `q`. */
 export interface TagListParams extends ListOptions {
+  /**
+   * Only this application's rows, and the rows shared across the tenant
+   * unless `includeShared` is false.
+   */
   applicationId?: string;
+  /**
+   * With `applicationId`, false leaves out the rows shared across the tenant
+   * (those with no application). Default true.
+   */
   includeShared?: boolean;
-  /** v2 only: lets a namespaced list also return global (tenant-shared) tags. */
+  /** v2 only: lets a namespaced list also return global (outside any namespace) tags. */
   includeGlobal?: boolean;
   isActive?: boolean;
   parentId?: string;
@@ -158,9 +167,17 @@ export interface TagResourcesWalkParams
 
 /** Filters and paging for one tag's aliases (`tags.listAliases()`). */
 export interface TagAliasesListParams extends ListOptions {
+  /**
+   * Only this application's rows, and the rows shared across the tenant
+   * unless `includeShared` is false.
+   */
   applicationId?: string;
+  /**
+   * With `applicationId`, false leaves out the rows shared across the tenant
+   * (those with no application). Default true.
+   */
   includeShared?: boolean;
-  /** v2 only: lets a namespaced list also return global (tenant-shared) aliases. */
+  /** v2 only: lets a namespaced list also return global (outside any namespace) aliases. */
   includeGlobal?: boolean;
   isActive?: boolean;
 }
@@ -202,7 +219,7 @@ export interface TagResolveParams {
   type?: string;
   /** Pin the partition searched; omitted, the request's own scope ladder is searched. */
   scope?: ResolutionScope;
-  /** v2 only: lets a namespaced resolution fall back to global (tenant-shared) rows. */
+  /** v2 only: lets a namespaced resolution fall back to global (outside any namespace) rows. */
   includeGlobal?: boolean;
 }
 
@@ -480,8 +497,13 @@ export class TagService {
   }
 
   /**
-   * Create a tag (POST /tags). A duplicate (type, slug) for the tenant rejects
-   * with a ConflictError.
+   * Create a tag (POST /tags) and resolve to it. A duplicate (type, slug) for
+   * the tenant rejects with a ConflictError.
+   *
+   * A create is not idempotent: when one rejects with `sideEffects:
+   * "unknown"` (a timeout, say), the tag may exist. List by `type` and `slug` in the
+   * same application and namespace before resending it (docs/guide.md,
+   * "Reconciling an uncertain write").
    */
   create(params: TagCreateParams, options?: RequestOptions | null): Promise<Tag> {
     // biome-ignore lint/complexity/noArguments: the surplus-argument check reads them (DX-7)
@@ -531,7 +553,9 @@ export class TagService {
 
   /**
    * Deactivate a tag (DELETE /tags/{id}). Octonomy treats deletion as
-   * deactivation, which cascades to the tag's aliases.
+   * deactivation, which cascades to the tag's aliases. It resolves when the
+   * server answers 204, as it does for a tag already inactive; the tag stays
+   * readable with `isActive: false`.
    */
   delete(
     id: string,

@@ -50,7 +50,7 @@ export interface TagAliasCreateParams {
 export interface TagAliasGetParams {
   /** Scopes the read to an application; a token granted only some applications must name one. */
   applicationId?: string;
-  /** v2 only: lets a namespaced read reach a global (tenant-shared) alias. */
+  /** v2 only: lets a namespaced read reach a global (outside any namespace) alias. */
   includeGlobal?: boolean;
 }
 
@@ -87,9 +87,17 @@ export interface TagAliasDeleteParams {
 
 /** Filters and paging for the alias list. `query` maps to the server's `q`. */
 export interface TagAliasListParams extends ListOptions {
+  /**
+   * Only this application's rows, and the rows shared across the tenant
+   * unless `includeShared` is false.
+   */
   applicationId?: string;
+  /**
+   * With `applicationId`, false leaves out the rows shared across the tenant
+   * (those with no application). Default true.
+   */
   includeShared?: boolean;
-  /** v2 only: lets a namespaced list also return global (tenant-shared) aliases. */
+  /** v2 only: lets a namespaced list also return global (outside any namespace) aliases. */
   includeGlobal?: boolean;
   isActive?: boolean;
   query?: string;
@@ -226,8 +234,13 @@ export class TagAliasService {
   }
 
   /**
-   * Create an alias for a tag (POST /tag-aliases). A slug already used in the
-   * alias's scope rejects with a ConflictError.
+   * Create an alias for a tag (POST /tag-aliases) and resolve to it. A slug
+   * already used in the alias's scope rejects with a ConflictError.
+   *
+   * A create is not idempotent: when one rejects with `sideEffects:
+   * "unknown"` (a timeout, say), the alias may exist. List by `slug` in the
+   * same application and namespace before resending it (docs/guide.md,
+   * "Reconciling an uncertain write").
    */
   create(params: TagAliasCreateParams, options?: RequestOptions | null): Promise<TagAlias> {
     // biome-ignore lint/complexity/noArguments: the surplus-argument check reads them (DX-7)
@@ -279,6 +292,8 @@ export class TagAliasService {
    * Deactivate an alias (DELETE /tag-aliases/{id}). Octonomy treats deletion
    * as deactivation: the alias stops resolving and is kept, and
    * `update(id, { isActive: true })` reactivates it while its tag is active.
+   * It resolves when the server answers 204, as it does for an alias already
+   * inactive.
    */
   delete(
     id: string,

@@ -4,6 +4,9 @@ node_modules/
 # Build output
 dist/
 
+# The docs check's generated snippets (scripts/check-docs.ts)
+.docs-check/
+
 # Test / coverage artifacts
 coverage/
 *.tsbuildinfo

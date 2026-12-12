@@ -118,6 +118,26 @@ On the v2 API a request can also be scoped to a namespace inside the tenant, sen
 `X-Namespace-Type` / `X-Namespace-ID` pair from `RequestOptions.namespace`. There is no client-wide
 namespace: a call that forgot it would read or write the tenant-wide data, so each call names its own.
 A v1 client refuses a namespace (and `includeGlobal`) rather than send headers an older server ignores.
+The guide's [scoping section](guide.md#scoping-applications-and-namespaces) shows where each
+combination of application and namespace reads and writes.
+
+## Docs and examples
+
+The docs are tested like code. `scripts/check-docs.ts` (`make check-docs`, part of `make check` and
+CI) type-checks every `ts` and `js` block in `README.md` and `docs/guide.md` against the built
+package, with `docs/snippet-prelude.d.ts` declaring the values snippets assume (`client`, `tagId`, …);
+a block preceded by `<!-- docs-check: skip (<reason>) -->` is left out, for one that needs a package
+this repository does not install. It also checks that each link to a repository file and anchor
+resolves, and that the README's links are absolute GitHub URLs, since npm shows the README without
+`docs/`. They name `main` between releases; a release PR pins them to its tag, and
+`scripts/version-check.sh` fails a release whose README names anything else.
+
+Each example in `examples/` imports `@octoverse-id/octonomy`, never `../src`: `examples/tsconfig.json`
+clears the root `paths` mapping, so they resolve the package's own `exports` and run against `dist/`,
+as a user's code would. `make examples` (`scripts/run-examples.sh`) runs each one twice against the
+local dev server and fails when the two outputs differ, so an example finds what an earlier run made
+instead of failing on a conflict. The root `tsconfig.json` and `vitest.config.ts` map the package name
+to `src/index.ts`, so the tests that import an example type-check and run against the source.
 
 ## Extending the client
 
@@ -130,7 +150,10 @@ To add a resource, follow `src/resources/tags.ts`:
    methods call `Caller.call()` (`Caller.walk()` for a walk).
 3. Wire a property onto `Octonomy` and re-export from `src/index.ts`; remove the endpoints from
    `PENDING` in `test/spec-coverage.test.ts`.
-4. Add `makeClient`-based Vitest tests that replay captured fixtures, regenerate
-   `docs/public-api.md`, update `docs/api.md`'s tables, and add a CHANGELOG entry.
+4. Add `makeClient`-based Vitest tests that replay captured fixtures, and integration tests in
+   `test/integration/` that run against the harness in a namespace of their own.
+5. Regenerate `docs/public-api.md`, update `docs/api.md`'s tables, add a walkthrough to
+   `docs/guide.md` and an example to `examples/` where the resource needs one, and add a CHANGELOG
+   entry. `make check` type-checks the new snippets; `make examples` runs the example twice.
 
 See [roadmap.md](roadmap.md) for what comes next.

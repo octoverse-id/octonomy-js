@@ -8,7 +8,10 @@
 #   CHANGELOG.md       a "## [1.0.0] - YYYY-MM-DD" heading
 #   README.md          the install line for the version's stage (docs/release.md, "Stages"):
 #                      "npm install <name>@next" for X.Y.Z-alpha.N and X.Y.Z-rc.N, which npm
-#                      serves on the next dist-tag, and "npm install <name>" for X.Y.Z
+#                      serves on the next dist-tag, and "npm install <name>" for X.Y.Z; and
+#                      every link into the repository (".../octonomy-js/blob/<ref>/...") pinned
+#                      to the release tag vX.Y.Z: npm shows the README without docs/, and
+#                      between releases the links name main
 #
 # Usage: scripts/version-check.sh [VERSION] [REPO_DIR]
 #   VERSION   the version the stamps must name ("1.0.0", "v1.0.0-rc.1"); default: package.json's
@@ -61,6 +64,13 @@ if [[ $pkg == *-* ]]; then
 fi
 grep -qxF "$want" README.md || { echo "FAIL  README.md has no \"$want\" line, the install line for $pkg"; status=1; }
 ! grep -qxF "$other" README.md || { echo "FAIL  README.md still has \"$other\", which is not the install line for $pkg"; status=1; }
+
+# Every link into the repository names this release's tag.
+stale=$(grep -oE 'octonomy-js/(blob|tree)/[^/[:space:])]+/' README.md | sort -u | grep -vxE "octonomy-js/(blob|tree)/v$(printf '%s' "$pkg" | sed 's/\./\\./g')/" || true)
+if [ -n "$stale" ]; then
+  echo "FAIL  README.md links into the repository at $(printf '%s' "$stale" | tr '\n' ' ' | sed 's/ $//'), not at the tag v$pkg"
+  status=1
+fi
 
 [ "$status" = 0 ] && echo "version-check OK ($pkg)"
 exit "$status"

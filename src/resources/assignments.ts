@@ -71,6 +71,7 @@ export interface AssignmentCreateParams {
  * assignment records the canonical tag and not the alias that made it.
  */
 export interface AssignmentRemoveParams {
+  /** The application the assignment belongs to. */
   applicationId: string;
   tagId: string;
   resourceType: string;
@@ -84,6 +85,7 @@ export interface AssignmentRemoveParams {
  * default.
  */
 export interface BulkAssignParams {
+  /** The application the assignments are made in. */
   applicationId: string;
   resourceType: string;
   resourceId: string;
@@ -112,6 +114,7 @@ export interface BulkAssignResult {
 
 /** Body for removing several tags from one resource. `tagIds` must not be empty. */
 export interface BulkRemoveParams {
+  /** The application the assignments belong to. */
   applicationId: string;
   resourceType: string;
   resourceId: string;

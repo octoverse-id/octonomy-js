@@ -13,8 +13,8 @@ source of truth for how a change maps to a version bump.
 
 The SDK versions **independently** of the Octonomy server. `make version-check` (`TAG=<tag>` to name
 one) asserts that `package.json`, both copies in `package-lock.json` and `src/version.ts` agree, that
-`CHANGELOG.md` has a dated heading for the version, and that the README install line matches the
-version's stage.
+`CHANGELOG.md` has a dated heading for the version, that the README install line matches the
+version's stage, and that the README's links into the repository name the version's tag.
 
 ## Prereleases and dist-tags
 
@@ -56,20 +56,43 @@ Backward-**incompatible** changes to the public API once the SDK is `1.0.0`.
 
 ## Server support
 
-| SDK `apiVersion` | URL | Server | Notes |
-| ---------------- | --- | ------ | ----- |
-| `"v2"` (default) | `/api/v2` | `2.0.0` or later | Namespaces (`RequestOptions.namespace`) and `includeGlobal`. |
-| `"v1"` | `/api/v1` | `1.x`, and later releases that still serve v1 | No namespaces: the SDK refuses them before sending. |
+| SDK `apiVersion` | URL | Verified | Expected to work, not verified |
+| ---------------- | --- | -------- | ------------------------------ |
+| `"v2"` (default) | `/api/v2` | server `3.2.2` | servers `2.0.0` to `3.2.1` |
+| `"v1"` | `/api/v1` | server `3.2.2`'s v1 API | servers older than `2.0.0` |
 
-**Verified against:** server `3.2.2` only (tag `v3.2.2`, image digest in `test/vendored.json`). The
-vendored specs come from that tag, and every success body in the tests replays a response captured
-from it. Other releases are expected to work within the table above but are not tested. Two
+v2 adds namespaces (`RequestOptions.namespace`) and `includeGlobal`; on `"v1"` the SDK refuses both
+before sending.
+
+**Verified** means server `3.2.2` (tag `v3.2.2`, image digest in `test/vendored.json`): the vendored
+specs come from that tag, every success body in the tests replays a response captured from it, and
+the integration suite runs against its image. The other rows are untested. Responses are decoded
+strictly, so an older server that omits a field this SDK declares fails the call with
+`OctonomyMalformedResponseError` reason `decode`, naming the field: report it as a bug. Two known
 differences matter for older servers: the tags list has a deterministic order only from `3.2.1`, so a
 multi-page walk of tags on an older server can repeat or miss tags; and through `3.2.1`,
 `/health/ready` could pass for up to a minute after the server lost its database.
 
-The sibling SDKs target the same surface: octonomy-php `2.x` and octonomy-go `2.x` call `/api/v2` by
-default and `/api/v1` for a server older than `2.0.0`, as this SDK does.
+The sibling SDKs target the same surface:
+
+| SDK | Release line | Default API | Older servers |
+| --- | ------------ | ----------- | ------------- |
+| octonomy-js | `1.x`, from `1.0.0` | `/api/v2`, server `2.0.0` or later | `apiVersion: "v1"` |
+| octonomy-php | `2.x` | `/api/v2`, server `2.0.0` or later | v1 |
+| octonomy-go | `2.x` | `/api/v2`, server `2.0.0` or later | v1 |
+
+## Node.js support
+
+`engines.node` is `>=22`. CI builds and tests on Node.js 22 and 24. Node.js 20 reached its upstream
+end-of-life on 2026-04-30, and the next majors of the build and test toolchain drop it. A Node.js line
+past its end-of-life may be dropped in a minor release, announced in the CHANGELOG one minor release
+ahead.
+
+## Deprecation
+
+A deprecated API keeps working until the next major release. It carries a `@deprecated` doc tag naming
+its replacement, so editors show it on hover, and the CHANGELOG gets a "Deprecated" entry at least one
+minor release before the major that removes it.
 
 ## Server changes and the SDK version
 

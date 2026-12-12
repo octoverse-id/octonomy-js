@@ -49,6 +49,8 @@ jobs:
         run: npm run typecheck
       - name: Build, pack one tarball and check it
         run: make package-check
+      - name: Type-check the README and guide snippets against the build, and check their links
+        run: npx tsx scripts/check-docs.ts
 
   # A release PR (release/<version>, docs/release.md) must already pass the checks publish.yml
   # runs on its tag, so a bad one fails here rather than burning the version.
@@ -154,6 +156,8 @@ jobs:
             make quickstart
             printf '| quickstart (%s) | %ss |\n' "$run" "$(($(date +%s) - started))" >>"$GITHUB_STEP_SUMMARY"
           done
+      - name: Run every example twice against the dev server, against the build (DX-4)
+        run: make examples
       - name: Re-capture test/fixtures-js/ and require the committed bytes
         # The committed extension is what a fresh capture writes: a hand edit, or a capture that is
         # no longer deterministic, fails here (the extension's verify-corpus).

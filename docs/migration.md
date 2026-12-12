@@ -20,8 +20,9 @@ new Octonomy({ baseUrl, token, tenantId, adapter: myAxiosAdapter });
 new Octonomy({ baseUrl, token, tenantId, fetch: (url, init) => fetch(url, init) });
 ```
 
-`HTTP_PROXY` and `HTTPS_PROXY` are no longer applied on their own; the README's "Proxies" section
-shows how to inject undici's `fetch` with a `ProxyAgent`.
+`HTTP_PROXY` and `HTTPS_PROXY` are no longer applied on their own; the guide's
+["Sending requests through a proxy"](guide.md#sending-requests-through-a-proxy) shows how to inject
+undici's `fetch` with a `ProxyAgent`.
 
 ## Every request has a 30-second timeout
 

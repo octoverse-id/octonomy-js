@@ -13,7 +13,9 @@ body:
     id: repro
     attributes:
       label: Steps to reproduce
-      description: A minimal TypeScript snippet, the SDK call(s) made, and the observed result.
+      description: >-
+        A minimal TypeScript snippet, the SDK call(s) made, and the observed result. Replace tokens,
+        secrets and tenant data with placeholders.
       render: typescript
     validations:
       required: true
@@ -21,21 +23,30 @@ body:
     id: error
     attributes:
       label: Error details
-      description: The error class and, for an ApiError, its statusCode / code / requestId.
+      description: >-
+        The error's class, its `code` (an ApiError) or `reason` (any other SDK error), its message,
+        and its `requestId` when it has one. Never paste a token, a signing secret or a response body.
       render: text
     validations:
-      required: false
+      required: true
   - type: input
     id: sdk-version
     attributes:
       label: SDK version
-      description: e.g. 0.1.0 or a commit SHA.
+      description: e.g. 1.0.0-alpha.1, from `npm ls @octoverse-id/octonomy`, or a commit SHA.
     validations:
-      required: false
+      required: true
+  - type: input
+    id: server-version
+    attributes:
+      label: Octonomy server version
+      description: e.g. 3.2.2, and the `apiVersion` the client uses ("v2" unless you set "v1").
+    validations:
+      required: true
   - type: textarea
     id: environment
     attributes:
       label: Environment
-      description: Node version (`node -v`), module system (ESM/CJS), bundler, and the Octonomy server version.
+      description: Node version (`node -v`), module system (ESM/CJS), bundler, and any injected `fetch` or proxy.
     validations:
       required: false
