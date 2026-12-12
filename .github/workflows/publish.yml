@@ -1,0 +1,539 @@
+name: Publish
+
+# Stages a release of @octoverse-id/octonomy for the owner to approve with npm 2FA
+# (docs/release.md). A release tag runs gate, build and stage:
+#
+#   gate   the tagged commit is on main with a green CI push run, its version stamps name the tag,
+#          the tag names the release merge, and a stable tag ships its last rc's code;
+#   build  packs and checks ONE tarball (make package-check) and uploads it with its digests;
+#   stage  verifies that tarball's sha256 and runs `npm stage publish <tarball> --provenance`
+#          through npm trusted publishing (an OIDC token, no stored npm token). npm holds the
+#          version until the owner approves it with 2FA, so nothing is public before that.
+#
+# workflow_dispatch, from main only, has two modes:
+#
+#   run_id empty  rehearse: gate and build main's head, then download the artifact, check its
+#                 digest and run `npm stage publish --dry-run` on it, with no environment and no
+#                 id-token. Nothing is staged.
+#   run_id <id>   verify: after the owner approved the version that publish run <id> staged, check
+#                 that npm serves that exact tarball and that the dist-tags hold, then create the
+#                 GitHub release.
+
+on:
+  push:
+    # Exact vX.Y.Z, vX.Y.Z-alpha.N and vX.Y.Z-rc.N; any other tag shape is not a release.
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+-alpha.[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+-rc.[0-9]+"
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Empty to rehearse. To verify an approved release: the id of the publish run that staged it."
+        required: false
+        default: ""
+        type: string
+
+# No workflow-level permissions: each job asks for exactly what it needs.
+permissions: {}
+
+# One group for every release, never cancelled: a cancelled run would leave a release half done,
+# and two releases racing could move a dist-tag backward.
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+env:
+  PACKAGE: "@octoverse-id/octonomy"
+  # npm stage needs npm 11.15.0 or later and Node 22.14 or later; pin one rather than take what
+  # setup-node bundles.
+  NPM_VERSION: "11.21.3"
+  # Empty, except during a recovery (docs/release.md, "Recovery"): the rc version `latest` was
+  # moved to after a packaging-only defect in a stable release. Changing it takes a PR to main.
+  LATEST_RECOVERY: ""
+
+jobs:
+  gate:
+    if: github.event_name == 'push' || inputs.run_id == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      actions: read # read CI's runs for the tagged commit
+    outputs:
+      version: ${{ steps.params.outputs.version }}
+      prerelease: ${{ steps.params.outputs.prerelease }}
+      dist_tag: ${{ steps.params.outputs.dist_tag }}
+    steps:
+      - name: Reject a rehearsal from any ref but main
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          if [ "$REF" != "refs/heads/main" ]; then
+            echo "::error::rehearse from main, not $REF"
+            exit 1
+          fi
+
+      - name: Require a green commit on main
+        # Before the checkout: nothing from the tagged tree runs until the commit is vetted.
+        # Ancestry proves the code went through main (and so through review); a successful CI
+        # push run on main proves that exact commit is green. event=push&branch=main matters:
+        # a pull_request run for the same head sha built GitHub's merge ref, not this tree.
+        # A run still in progress is waited for (30 minutes at most); a failed one fails at once.
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq '.status')
+          case "$status" in
+            behind | identical) ;;
+            *)
+              echo "::error::$GITHUB_SHA is not on main (compare status: $status); release tags go on merged commits"
+              exit 1
+              ;;
+          esac
+          deadline=$((SECONDS + 1800))
+          while :; do
+            runs=$(gh api \
+              "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&branch=main" \
+              --jq '[.workflow_runs[] | {status, conclusion}]')
+            green=$(jq '[.[] | select(.status == "completed" and .conclusion == "success")] | length' <<<"$runs")
+            pending=$(jq '[.[] | select(.status != "completed")] | length' <<<"$runs")
+            total=$(jq 'length' <<<"$runs")
+            if [ "$green" -ge 1 ]; then
+              echo "$GITHUB_SHA is on main ($status) with $green successful CI push run(s)"
+              exit 0
+            fi
+            if [ "$total" -ge 1 ] && [ "$pending" -eq 0 ]; then
+              echo "::error::every CI push run for $GITHUB_SHA failed; fix main and release from a green merge"
+              exit 1
+            fi
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::error::no successful CI push run for $GITHUB_SHA after 30 minutes"
+              exit 1
+            fi
+            echo "waiting for CI on $GITHUB_SHA ($total run(s), $pending in progress)"
+            sleep 30
+          done
+
+      - name: Check out the commit being released
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # check-release-merge.sh reads the first parent, check-promotion.sh the rc tags
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Resolve the version
+        id: params
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = push ]; then
+            version=${GITHUB_REF_NAME#v}
+          else
+            version=$(node -p 'require("./package.json").version')
+          fi
+          if ! [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|rc)\.[0-9]+)?$ ]]; then
+            echo "::error::$version is not an X.Y.Z, X.Y.Z-alpha.N or X.Y.Z-rc.N version"
+            exit 1
+          fi
+          prerelease=false
+          dist_tag=latest
+          if [[ $version == *-* ]]; then
+            prerelease=true
+            dist_tag=next
+          fi
+          {
+            echo "version=$version"
+            echo "prerelease=$prerelease"
+            echo "dist_tag=$dist_tag"
+          } >>"$GITHUB_OUTPUT"
+          echo "version $version (dist-tag $dist_tag, event $EVENT)"
+
+      - name: Assert the version stamps name the tag
+        if: github.event_name == 'push'
+        env:
+          VERSION: ${{ steps.params.outputs.version }}
+        run: ./scripts/version-check.sh "$VERSION"
+
+      - name: Assert the tag names the release merge, not a later commit
+        if: github.event_name == 'push'
+        env:
+          VERSION: ${{ steps.params.outputs.version }}
+        run: ./scripts/check-release-merge.sh "$VERSION" "$GITHUB_SHA"
+
+      - name: Assert a stable release ships its last rc's code
+        if: github.event_name == 'push'
+        env:
+          VERSION: ${{ steps.params.outputs.version }}
+        run: ./scripts/check-promotion.sh "$VERSION" "$GITHUB_SHA"
+
+      - name: Check the release notes exist
+        if: github.event_name == 'push'
+        env:
+          VERSION: ${{ steps.params.outputs.version }}
+        run: ./scripts/release-notes.sh "$VERSION" >/dev/null
+
+  build:
+    needs: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # No id-token and no secrets: the build tools run here, never where a publish token exists.
+    permissions:
+      contents: read
+    outputs:
+      tarball: ${{ steps.pack.outputs.tarball }}
+      sha256: ${{ steps.pack.outputs.sha256 }}
+      integrity: ${{ steps.pack.outputs.integrity }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # No `cache:`: a restored Actions cache could carry another run's files into the release.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Install dependencies without lifecycle scripts
+        run: npm ci --ignore-scripts
+
+      - name: Build, pack one tarball and check it
+        id: pack
+        env:
+          VERSION: ${{ needs.gate.outputs.version }}
+        run: |
+          set -euo pipefail
+          make package-check PACK_DIR="$RUNNER_TEMP/pack" | tee "$RUNNER_TEMP/package-check.txt"
+          tarball=$(sed -n 's/^tarball=//p' "$RUNNER_TEMP/package-check.txt")
+          sha256=$(sed -n 's/^sha256=//p' "$RUNNER_TEMP/package-check.txt")
+          integrity=$(sed -n 's/^integrity=//p' "$RUNNER_TEMP/package-check.txt")
+          packed=$(tar -xzOf "$tarball" package/package.json | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).version')
+          if [ "$packed" != "$VERSION" ]; then
+            echo "::error::the tarball holds $packed, not $VERSION"
+            exit 1
+          fi
+          printf 'sha256=%s\nintegrity=%s\n' "$sha256" "$integrity" >"$RUNNER_TEMP/pack/digests.txt"
+          {
+            echo "tarball=$(basename "$tarball")"
+            echo "sha256=$sha256"
+            echo "integrity=$integrity"
+          } >>"$GITHUB_OUTPUT"
+          {
+            echo "### Checked tarball"
+            echo
+            echo "| | |"
+            echo "| --- | --- |"
+            echo "| file | \`$(basename "$tarball")\` |"
+            echo "| sha256 | \`$sha256\` |"
+            echo "| integrity | \`$integrity\` |"
+            echo "| commit | \`$GITHUB_SHA\` |"
+          } >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the checked tarball
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package
+          path: |
+            ${{ runner.temp }}/pack/${{ steps.pack.outputs.tarball }}
+            ${{ runner.temp }}/pack/digests.txt
+          if-no-files-found: error
+          retention-days: 90 # smoke (docs/release.md) and the verify run read it after approval
+
+  rehearse:
+    if: github.event_name == 'workflow_dispatch' && inputs.run_id == ''
+    needs: [gate, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # No environment and no id-token: npm would refuse a real publish from here.
+    permissions:
+      contents: read
+    steps:
+      - name: Download the checked tarball
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
+          path: ${{ runner.temp }}/pack
+
+      - name: Verify the tarball is the one the build job checked
+        env:
+          TARBALL: ${{ needs.build.outputs.tarball }}
+          SHA256: ${{ needs.build.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          echo "$SHA256  $RUNNER_TEMP/pack/$TARBALL" | sha256sum --check --strict
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          registry-url: https://registry.npmjs.org
+
+      - name: Install the npm that staged publishing needs
+        run: npm install -g "npm@$NPM_VERSION" --ignore-scripts && npm --version
+
+      - name: Stage it, as a dry run
+        # Between releases main carries the last released version, which npm refuses to publish
+        # over. Then the dry run skips npm's registry checks (--force) and still packs, reads and
+        # validates the tarball; a dry run never uploads.
+        env:
+          TARBALL: ${{ needs.build.outputs.tarball }}
+          VERSION: ${{ needs.gate.outputs.version }}
+          DIST_TAG: ${{ needs.gate.outputs.dist_tag }}
+        run: |
+          set -euo pipefail
+          flags=(--dry-run --access public --tag "$DIST_TAG" --ignore-scripts)
+          if [ -n "$(npm view "$PACKAGE@$VERSION" version 2>/dev/null || true)" ]; then
+            echo "::notice::npm already serves $VERSION, the version main carries; the dry run skips the registry checks"
+            flags+=(--force)
+          fi
+          npm stage publish "$RUNNER_TEMP/pack/$TARBALL" "${flags[@]}"
+
+  stage:
+    if: github.event_name == 'push'
+    needs: [gate, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # The npm trusted publisher names this environment, and the environment deploys only v* tags
+    # with the owner as required reviewer (docs/release.md, owner action 4).
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing (OIDC) and provenance
+    steps:
+      - name: Download the checked tarball
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
+          path: ${{ runner.temp }}/pack
+
+      - name: Verify the tarball is the one the build job checked
+        env:
+          TARBALL: ${{ needs.build.outputs.tarball }}
+          SHA256: ${{ needs.build.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          echo "$SHA256  $RUNNER_TEMP/pack/$TARBALL" | sha256sum --check --strict
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          registry-url: https://registry.npmjs.org
+
+      - name: Install the npm that staged publishing needs
+        run: npm install -g "npm@$NPM_VERSION" --ignore-scripts && npm --version
+
+      - name: Stage the tarball
+        # npm never accepts a version twice. A re-run after the version went public stages
+        # nothing when npm serves this exact tarball (its dist.integrity), and stops otherwise:
+        # the version is burned (docs/release.md, "Re-runs"). npm records no gitHead for a
+        # tarball publish, so the integrity is the identity. A re-run while the version is still
+        # staged fails at `npm stage publish`, which refuses a staged version; nothing changes.
+        env:
+          TARBALL: ${{ needs.build.outputs.tarball }}
+          INTEGRITY: ${{ needs.build.outputs.integrity }}
+          SHA256: ${{ needs.build.outputs.sha256 }}
+          VERSION: ${{ needs.gate.outputs.version }}
+          DIST_TAG: ${{ needs.gate.outputs.dist_tag }}
+        run: |
+          set -euo pipefail
+          published=$(npm view "$PACKAGE@$VERSION" dist.integrity 2>/dev/null || true)
+          if [ -n "$published" ]; then
+            if [ "$published" = "$INTEGRITY" ]; then
+              echo "npm already serves $VERSION from this tarball; nothing to stage. Run the verify mode."
+              exit 0
+            fi
+            echo "::error::npm already serves $VERSION with integrity $published, not this tarball's $INTEGRITY; the version is burned, cut the next one"
+            exit 1
+          fi
+          npm stage publish "$RUNNER_TEMP/pack/$TARBALL" --provenance --access public --tag "$DIST_TAG" \
+            --ignore-scripts --json >"$RUNNER_TEMP/stage.json"
+          cat "$RUNNER_TEMP/stage.json"
+          stage_id=$(node -e '
+            const out = Object.values(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")))[0] ?? {};
+            process.stdout.write(String(out.stageId ?? ""));' "$RUNNER_TEMP/stage.json")
+          staged=$(node -e '
+            const out = Object.values(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")))[0] ?? {};
+            process.stdout.write(String(out.integrity ?? ""));' "$RUNNER_TEMP/stage.json")
+          if [ "$staged" != "$INTEGRITY" ]; then
+            echo "::error::npm staged integrity '$staged', not the checked tarball's $INTEGRITY; reject the stage (docs/release.md)"
+            exit 1
+          fi
+          {
+            echo "### Staged $PACKAGE@$VERSION on \`$DIST_TAG\`"
+            echo
+            echo "| | |"
+            echo "| --- | --- |"
+            echo "| stage id | \`${stage_id:-not reported; read it with npm stage list}\` |"
+            echo "| commit | \`$GITHUB_SHA\` |"
+            echo "| tarball sha256 | \`$SHA256\` |"
+            echo "| integrity (sha512) | \`$INTEGRITY\` |"
+            echo "| publish run id | \`$GITHUB_RUN_ID\` |"
+            echo
+            echo "Nothing is public yet. Follow docs/release.md, \"Approving a staged version\": smoke this run's"
+            echo "artifact, check the stage's identity, integrity and provenance, approve with npm 2FA, then run"
+            echo "this workflow from main with run_id $GITHUB_RUN_ID."
+          } >>"$GITHUB_STEP_SUMMARY"
+
+  verify:
+    if: github.event_name == 'workflow_dispatch' && inputs.run_id != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read # read the staging run and download its artifact
+    outputs:
+      version: ${{ steps.run.outputs.version }}
+      prerelease: ${{ steps.run.outputs.prerelease }}
+    steps:
+      - name: Reject a verify run from any ref but main
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          if [ "$REF" != "refs/heads/main" ]; then
+            echo "::error::verify from main, not $REF"
+            exit 1
+          fi
+
+      - name: Read the staging run
+        id: run
+        # The input reaches the shell only through env, and only as digits.
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          set -euo pipefail
+          if ! [[ $RUN_ID =~ ^[0-9]{1,20}$ ]]; then
+            echo "::error::run_id must be the numeric id of a publish run"
+            exit 1
+          fi
+          read -r path event conclusion tag sha < <(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" \
+            --jq '[.path, .event, .conclusion, .head_branch, .head_sha] | @tsv')
+          if [ "$path" != .github/workflows/publish.yml ] || [ "$event" != push ] || [ "$conclusion" != success ]; then
+            echo "::error::run $RUN_ID is not a successful publish run for a release tag ($path, $event, $conclusion)"
+            exit 1
+          fi
+          if ! [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-(alpha|rc)\.[0-9]+)?$ ]]; then
+            echo "::error::run $RUN_ID ran for $tag, which is not a release tag"
+            exit 1
+          fi
+          tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)
+          if [ "$tag_sha" != "$sha" ]; then
+            echo "::error::$tag now names $tag_sha, but run $RUN_ID staged $sha; release tags never move"
+            exit 1
+          fi
+          version=${tag#v}
+          prerelease=false
+          [[ $version == *-* ]] && prerelease=true
+          {
+            echo "version=$version"
+            echo "prerelease=$prerelease"
+            echo "sha=$sha"
+          } >>"$GITHUB_OUTPUT"
+          echo "run $RUN_ID staged $version from $sha"
+
+      - name: Download the tarball the staging run checked
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
+          path: ${{ runner.temp }}/pack
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          registry-url: https://registry.npmjs.org
+
+      - name: Check npm serves exactly that tarball, with the dist-tags it should have
+        env:
+          VERSION: ${{ steps.run.outputs.version }}
+          PRERELEASE: ${{ steps.run.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          tarball=$(find "$RUNNER_TEMP/pack" -maxdepth 1 -name '*.tgz' | head -n1)
+          integrity="sha512-$(openssl dgst -sha512 -binary "$tarball" | base64 -w0)"
+          recorded=$(sed -n 's/^integrity=//p' "$RUNNER_TEMP/pack/digests.txt")
+          if [ "$integrity" != "$recorded" ]; then
+            echo "::error::the downloaded tarball's integrity $integrity differs from the build job's $recorded"
+            exit 1
+          fi
+          served=""
+          for attempt in $(seq 1 10); do
+            served=$(npm view "$PACKAGE@$VERSION" dist.integrity 2>/dev/null || true)
+            [ -n "$served" ] && break
+            echo "attempt $attempt: npm does not serve $VERSION yet (approved?)"
+            sleep 15
+          done
+          if [ "$served" != "$integrity" ]; then
+            echo "::error::npm serves $VERSION with integrity '${served:-nothing}', not the checked tarball's $integrity; follow docs/release.md, \"Recovery\""
+            exit 1
+          fi
+          echo "npm serves $PACKAGE@$VERSION, byte-identical to the checked tarball"
+
+          tags=$(npm view "$PACKAGE" dist-tags --json)
+          latest=$(jq -r '.latest // ""' <<<"$tags")
+          next=$(jq -r '.next // ""' <<<"$tags")
+          echo "dist-tags: latest=$latest next=$next"
+          if [ -n "$latest" ] && ! [[ $latest =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && [ "$latest" != "$LATEST_RECOVERY" ]; then
+            echo "::error::latest names $latest, a prerelease; only a stable version, or the recorded recovery rc, may hold latest"
+            exit 1
+          fi
+          if [ "$PRERELEASE" = true ] && [ "$next" != "$VERSION" ]; then
+            echo "::error::next names '$next', not $VERSION"
+            exit 1
+          fi
+          # An empty LATEST_RECOVERY records no recovery and excuses nothing, so a stable release
+          # whose latest is missing fails here.
+          if [ "$PRERELEASE" = false ] && [ "$latest" != "$VERSION" ] &&
+            { [ -z "$LATEST_RECOVERY" ] || [ "$latest" != "$LATEST_RECOVERY" ]; }; then
+            echo "::error::latest names '$latest', not $VERSION"
+            exit 1
+          fi
+
+          attestations=$(npm view "$PACKAGE@$VERSION" dist.attestations.url 2>/dev/null || true)
+          {
+            echo "### $PACKAGE@$VERSION is public"
+            echo
+            echo "- integrity \`$integrity\` matches the checked tarball"
+            echo "- dist-tags: latest \`${latest:-none}\`, next \`${next:-none}\`"
+            if [ -n "$attestations" ]; then
+              echo "- provenance: $attestations"
+            else
+              echo "- provenance: **none**; record that in docs/release.md's release record (taste d17)"
+            fi
+          } >>"$GITHUB_STEP_SUMMARY"
+
+  github-release:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # create the GitHub release
+    steps:
+      - name: Check out the release tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: v${{ needs.verify.outputs.version }}
+          persist-credentials: false
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.verify.outputs.version }}
+          PRERELEASE: ${{ needs.verify.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          ./scripts/release-notes.sh "$VERSION" >"$RUNNER_TEMP/notes.md"
+          # A re-run after the release was created finds it and stops here.
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "the GitHub release v$VERSION already exists"
+            exit 0
+          fi
+          flags=(--verify-tag --title "v$VERSION" --notes-file "$RUNNER_TEMP/notes.md")
+          [ "$PRERELEASE" = true ] && flags+=(--prerelease)
+          gh release create "v$VERSION" "${flags[@]}"

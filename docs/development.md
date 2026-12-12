@@ -29,7 +29,19 @@ npm run build       # tsup -> dual ESM + CJS + .d.ts
 npm run check       # lint + typecheck + test (fast pre-push gate)
 ```
 
-`make release-check` runs the full pre-release gate (lint + typecheck + test + build + version-check).
+Release and packaging checks (CI's static job runs the first three):
+
+```bash
+make package-check          # build, pack ONE tarball and check it: its files, no install hook, no
+                            # dependencies, ESM + CJS load by package name, publint, attw
+make release-tooling-check  # prove the release scripts pass and fail as documented
+make actionlint             # lint the workflows (actionlint on PATH; with shellcheck, their scripts)
+make version-check          # the version stamps, CHANGELOG and README install line agree (TAG=<tag>)
+make promotion-check TAG=vX.Y.Z  # a stable release changes only release metadata since its last rc
+```
+
+`make release-check` runs the full pre-release gate (lint, typecheck, test, package-check,
+release-tooling-check, version-check). [release.md](release.md) is the release runbook.
 
 ## Testing approach
 

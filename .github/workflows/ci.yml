@@ -21,23 +21,53 @@ concurrency:
 jobs:
   static:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Lint the workflows (actionlint, with shellcheck on their scripts)
+        # A pinned actionlint through `go install`, checksum-verified by the Go module database;
+        # the runner image provides shellcheck.
+        run: |
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          "$(go env GOPATH)/bin/actionlint" -color
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: npm
+      - name: Prove the release scripts (version, release merge, promotion, notes, tarball)
+        run: make release-tooling-check
       - name: Install dependencies
         run: npm ci --ignore-scripts
       - name: Lint + format (Biome)
         run: npx biome ci .
       - name: Typecheck
         run: npm run typecheck
-      - name: Build
-        run: npm run build
+      - name: Build, pack one tarball and check it
+        run: make package-check
+
+  # A release PR (release/<version>, docs/release.md) must already pass the checks publish.yml
+  # runs on its tag, so a bad one fails here rather than burning the version.
+  release-pr:
+    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # check-promotion.sh reads the rc tags
+          persist-credentials: false
+      - name: Check the version stamps and the promotion from the last rc
+        # The branch name reaches the shell only through env; both scripts validate the version.
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          set -euo pipefail
+          version=${HEAD_REF#release/}
+          ./scripts/version-check.sh "$version"
+          ./scripts/check-promotion.sh "$version" HEAD
 
   test:
     runs-on: ubuntu-latest
