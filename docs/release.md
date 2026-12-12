@@ -321,7 +321,19 @@ These cannot be automated. Record each one's date and result here when it is don
      reviewer.
    - Add the tag rulesets "release tags: never move", "release tags: deletion is admin-only" and
      "release tags: creating `v*` is admin-only".
-   - *Status: not yet recorded.*
+   - *Status: recorded 2026-12-12.* Both were created through the GitHub API and read back.
+     - Environment `npm`:
+       - deploys only refs matching the tag pattern `v*` (custom policy, not protected branches);
+       - the required reviewer is `yokz`, with self-review allowed (see
+         [Residual risk](#residual-risk));
+       - there is no wait timer.
+     - Tag rulesets, each active on `refs/tags/v*`:
+       - "release tags: never move" blocks updates and non-fast-forward pushes, with no bypass,
+         not even for admins.
+       - "release tags: deletion is admin-only" blocks deletion; the repository admin role may
+         bypass it.
+       - "release tags: creating v* is admin-only" blocks creation; the repository admin role may
+         bypass it.
 
 ## Residual risk
 
