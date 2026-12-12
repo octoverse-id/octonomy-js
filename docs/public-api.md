@@ -136,6 +136,7 @@ export declare class Octonomy {
     #private;
     readonly vocabularies: VocabularyService;
     readonly tags: TagService;
+    readonly aliases: TagAliasService;
     constructor(config: OctonomyConfig);
     get apiVersion(): ApiVersion;
 }
@@ -240,6 +241,8 @@ export interface RequestOptions {
     requestId?: string;
 }
 
+export type ResolutionScope = "global" | "merchant";
+
 export type SideEffects = "none" | "complete" | "unknown";
 
 export interface Tag {
@@ -259,6 +262,81 @@ export interface Tag {
     usageCount: number;
     createdAt: Date;
     updatedAt: Date;
+}
+
+export interface TagAlias {
+    id: string;
+    tenantId: string;
+    applicationId: string | null;
+    namespaceType: string | null;
+    namespaceId: string | null;
+    tagId: string;
+    name: string;
+    slug: string;
+    metadata: Record<string, unknown>;
+    isActive: boolean;
+    createdAt: Date;
+    updatedAt: Date;
+}
+
+export interface TagAliasCreateParams {
+    tagId: string;
+    name: string;
+    slug: string;
+    applicationId?: string | null;
+    metadata?: Record<string, unknown>;
+    isActive?: boolean;
+}
+
+export interface TagAliasDeleteParams {
+    applicationId?: string;
+}
+
+export interface TagAliasGetParams {
+    applicationId?: string;
+    includeGlobal?: boolean;
+}
+
+export interface TagAliasListParams extends ListOptions {
+    applicationId?: string;
+    includeShared?: boolean;
+    includeGlobal?: boolean;
+    isActive?: boolean;
+    query?: string;
+    slug?: string;
+    tagId?: string;
+}
+
+export declare class TagAliasService {
+    #private;
+    create(params: TagAliasCreateParams, options?: RequestOptions | null): Promise<TagAlias>;
+    get(id: string, params?: TagAliasGetParams | null, options?: RequestOptions | null): Promise<TagAlias>;
+    list(params?: TagAliasListParams | null, options?: RequestOptions | null): Promise<Page<TagAlias>>;
+    walk(params?: TagAliasWalkParams | null, options?: RequestOptions | null): AsyncIterableIterator<TagAlias>;
+    update(id: string, params: TagAliasUpdateParams, options?: RequestOptions | null): Promise<TagAlias>;
+    delete(id: string, params?: TagAliasDeleteParams | null, options?: RequestOptions | null): Promise<void>;
+}
+
+export interface TagAliasUpdateParams {
+    tagId?: string;
+    name?: string;
+    slug?: string;
+    applicationId?: string;
+    metadata?: Record<string, unknown>;
+    isActive?: boolean;
+}
+
+export interface TagAliasWalkParams extends Omit<TagAliasListParams, "limit" | "offset">, WalkOptions {
+}
+
+export interface TagAliasesListParams extends ListOptions {
+    applicationId?: string;
+    includeShared?: boolean;
+    includeGlobal?: boolean;
+    isActive?: boolean;
+}
+
+export interface TagAliasesWalkParams extends Omit<TagAliasesListParams, "limit" | "offset">, WalkOptions {
 }
 
 export interface TagCreateParams {
@@ -294,6 +372,24 @@ export interface TagListParams extends ListOptions {
     vocabularyId?: string;
 }
 
+export type TagResolution = {
+    matchedType: "tag";
+    matchedAlias: null;
+    tag: Tag;
+} | {
+    matchedType: "alias";
+    matchedAlias: TagAlias;
+    tag: Tag;
+};
+
+export interface TagResolveParams {
+    slug: string;
+    applicationId?: string;
+    type?: string;
+    scope?: ResolutionScope;
+    includeGlobal?: boolean;
+}
+
 export declare class TagService {
     #private;
     create(params: TagCreateParams, options?: RequestOptions | null): Promise<Tag>;
@@ -302,6 +398,9 @@ export declare class TagService {
     walk(params?: TagWalkParams | null, options?: RequestOptions | null): AsyncIterableIterator<Tag>;
     update(id: string, params: TagUpdateParams, options?: RequestOptions | null): Promise<Tag>;
     delete(id: string, params?: TagDeleteParams | null, options?: RequestOptions | null): Promise<void>;
+    listAliases(tagId: string, params?: TagAliasesListParams | null, options?: RequestOptions | null): Promise<Page<TagAlias>>;
+    walkAliases(tagId: string, params?: TagAliasesWalkParams | null, options?: RequestOptions | null): AsyncIterableIterator<TagAlias>;
+    resolve(params: TagResolveParams, options?: RequestOptions | null): Promise<TagResolution>;
 }
 
 export interface TagUpdateParams {

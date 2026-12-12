@@ -12,13 +12,6 @@ import { OPERATIONS } from "../src/operations";
 
 /** Spec operations no SDK method implements yet, with the PR that adds each. */
 const PENDING: Record<string, string> = {
-  "GET /tag-aliases": "PR 2",
-  "POST /tag-aliases": "PR 2",
-  "GET /tag-aliases/{alias_id}": "PR 2",
-  "PATCH /tag-aliases/{alias_id}": "PR 2",
-  "DELETE /tag-aliases/{alias_id}": "PR 2",
-  "GET /tags/{tag_id}/aliases": "PR 2",
-  "GET /tag-resolution": "PR 2",
   "POST /tag-assignments": "PR 3",
   "DELETE /tag-assignments": "PR 3",
   "POST /tag-assignments/bulk-assign": "PR 3",
@@ -375,6 +368,8 @@ describe("spec coverage catches", () => {
       "vocabularies.update: the spec's body application_id is not a field of the entry",
       "tags.create: the spec's query application_id is not a field of the entry",
       "tags.update: the spec's body application_id is not a field of the entry",
+      "aliases.create: the spec's query application_id is not a field of the entry",
+      "aliases.update: the spec's body application_id is not a field of the entry",
     ]);
   });
 });

@@ -57,6 +57,13 @@ The exchanges the vendored corpus lacks, captured by this repository from the sa
 | `js/v2/errors/namespace-invalid` | `namespace_invalid` (a namespace type without its id). The SDK refuses that before sending, so only a raw request provokes it. |
 | `js/v2/errors/scope-immutable` | `scope_immutable` (a PATCH body moving a row to another application). The SDK sends `applicationId` on an update as the query selector, never in the body. |
 | `js/v2/errors/unknown-route` | The 404 for a route the server lacks: Django's HTML page, no envelope, since 3.2.2 has no `handler404`. A server older than 2.0.0 answers every v2 request this way; no 1.x image is published, so it is captured from 3.2.2. |
+| `js/v2/tag-resolution/no-match` | `tags.resolve` on a slug nothing matches: `validation_error` on `slug`, not a 404. |
+| `js/v2/tag-resolution/type-ambiguous` | `tags.resolve` on a slug naming tags of two types: `validation_error` on `type`. |
+
+`ambiguous_resolution` has no capture: on 3.2.2 it is unreachable over HTTP. Without an
+`application_id` only shared rows are searched, so no slug can tie across applications
+(`octonomy/tags/alias_services.py`, the comment above `unique_resolution_match`). Its mapping is
+tested with a built envelope.
 
 `make fixtures` boots a harness of its own (`scripts/octonomy-harness.sh`, prefix
 `octonomy-js-fixtures`, port 8002), runs `scripts/capture-fixtures.ts` against it with raw `fetch`

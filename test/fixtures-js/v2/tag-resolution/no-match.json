@@ -1,0 +1,33 @@
+{
+    "request": {
+        "method": "GET",
+        "path": "/api/v2/tag-resolution",
+        "query": {
+            "slug": "js-capture-no-such-slug"
+        },
+        "credential": "wildcard",
+        "headers": {
+            "X-Tenant-ID": "harness-tenant"
+        },
+        "body": null
+    },
+    "response": {
+        "status": 400,
+        "headers": {
+            "Content-Type": "application/json",
+            "X-Request-ID": "req_00000000000000000000000000000004"
+        },
+        "body": {
+            "error": {
+                "code": "validation_error",
+                "message": "Request validation failed.",
+                "details": {
+                    "slug": [
+                        "No active tag or alias matched this slug."
+                    ]
+                },
+                "request_id": "req_00000000000000000000000000000004"
+            }
+        }
+    }
+}

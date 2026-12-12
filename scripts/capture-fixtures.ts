@@ -364,6 +364,35 @@ async function capture(c: Capture): Promise<void> {
     method: "GET",
     path: "/api/v2/no-such-route",
   });
+
+  // tags.resolve's two documented failures (octonomy/tags/alias_services.py,
+  // resolve_tag_reference). A slug that matches nothing is a validation_error
+  // on `slug`, not a 404.
+  await c.call({
+    name: "v2/tag-resolution/no-match",
+    expect: 400,
+    method: "GET",
+    path: "/api/v2/tag-resolution",
+    query: { slug: "js-capture-no-such-slug" },
+  });
+  // A slug naming tags of two types in one scope is a validation_error on
+  // `type`. The corpus's global "red" is a color; a "red" label joins it. (The
+  // application-axis tie, ambiguous_resolution, is unreachable over HTTP on
+  // 3.2.2: without an application_id only shared rows are searched.)
+  await c.call({
+    name: null,
+    expect: 201,
+    method: "POST",
+    path: "/api/v2/tags",
+    body: { name: "Red", slug: "red", type: "label" },
+  });
+  await c.call({
+    name: "v2/tag-resolution/type-ambiguous",
+    expect: 400,
+    method: "GET",
+    path: "/api/v2/tag-resolution",
+    query: { slug: "red" },
+  });
 }
 
 function write(c: Capture): number {

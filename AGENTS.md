@@ -42,8 +42,8 @@ stays a faithful, ergonomic client.
 - One file per resource service (`src/resources/<name>.ts`), reached from a property on `Octonomy`.
 - Every method follows one signature rule: path segments positional, in path order; every other
   query or body input in one params object; `options?: RequestOptions` always last; a params slot
-  only when the operation has query or body inputs. All return `Promise`, except `walk()`, which
-  returns an `AsyncIterableIterator` over every page of its list.
+  only when the operation has query or body inputs. All return `Promise`, except the walks (`walk()`,
+  `tags.walkAliases()`), each of which returns an `AsyncIterableIterator` over every page of its list.
 - Every method is one entry in its service's operation table (`TAG_OPERATIONS`, …, aggregated in
   `src/operations.ts`), built with `operation()` from `src/operation.ts`, and delegates to
   `Caller.call()` (or `Caller.walk()` for a walk), which runs every pre-send check from the entry

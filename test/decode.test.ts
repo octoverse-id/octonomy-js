@@ -62,6 +62,21 @@ const VOCABULARY: Record<string, Kind> = {
   updated_at: "date",
 };
 
+const ALIAS: Record<string, Kind> = {
+  id: "string",
+  tenant_id: "string",
+  application_id: "nullable",
+  namespace_type: "namespace",
+  namespace_id: "namespace",
+  tag_id: "string",
+  name: "string",
+  slug: "string",
+  metadata: "object",
+  is_active: "bool",
+  created_at: "date",
+  updated_at: "date",
+};
+
 const PAGINATION: Record<string, Kind> = {
   limit: "count",
   offset: "count",
@@ -159,6 +174,42 @@ for (const version of ["v1", "v2"] as const) {
       label: "data",
       fields: VOCABULARY,
       call: (client) => client.vocabularies.get("x"),
+    },
+    {
+      name: `${version} alias`,
+      captured: fixture(`${version}/tag-aliases/get`),
+      version,
+      at: ["data"],
+      label: "data",
+      fields: ALIAS,
+      call: (client) => client.aliases.get("x"),
+    },
+    {
+      name: `${version} alias list row`,
+      captured: fixture(`${version}/tags/aliases`),
+      version,
+      at: ["data", 0],
+      label: "data[0]",
+      fields: ALIAS,
+      call: (client) => client.tags.listAliases("x"),
+    },
+    {
+      name: `${version} resolution's alias`,
+      captured: fixture(`${version}/tag-resolution/alias`),
+      version,
+      at: ["data", "matched_alias"],
+      label: "data.matched_alias",
+      fields: ALIAS,
+      call: (client) => client.tags.resolve({ slug: "x" }),
+    },
+    {
+      name: `${version} resolution's tag`,
+      captured: fixture(`${version}/tag-resolution/alias`),
+      version,
+      at: ["data", "tag"],
+      label: "data.tag",
+      fields: TAG,
+      call: (client) => client.tags.resolve({ slug: "x" }),
     },
     {
       name: `${version} vocabulary list row`,

@@ -48,3 +48,5 @@ SDK contradicts. Operations use the spec's path under `/api/{v}`; an input is `q
 | `POST /vocabularies` | `query application_id` | not exposed | As for `POST /tags`. |
 | `PATCH /tags/{tag_id}` | `body application_id` | not exposed | A resource's scope cannot change: a different value answers 409 `scope_immutable` and the same one changes nothing. `update()` sends `applicationId` as the query parameter that scopes the lookup. |
 | `PATCH /vocabularies/{vocabulary_id}` | `body application_id` | not exposed | As for `PATCH /tags/{tag_id}`. |
+| `POST /tag-aliases` | `query application_id` | not exposed | As for `POST /tags`. |
+| `PATCH /tag-aliases/{alias_id}` | `body application_id` | not exposed | As for `PATCH /tags/{tag_id}`. |

@@ -213,26 +213,29 @@ export class Caller {
    */
   walk<T>(
     op: Operation<Page<T>>,
-    declared: readonly [unknown, unknown],
+    declared: readonly unknown[],
     all: ArrayLike<unknown>,
   ): AsyncIterableIterator<T> {
-    const [params, options] = declared;
-    return this.#walk(op, copyParams(params), copyOptions(options), Array.from(all));
+    // A walk under a resource (tags.walkAliases) takes its path segments first.
+    const segments = declared.slice(0, op.segments.length);
+    const [params, options] = declared.slice(op.segments.length);
+    return this.#walk(op, segments, copyParams(params), copyOptions(options), Array.from(all));
   }
 
   async *#walk<T>(
     op: Operation<Page<T>>,
+    segments: readonly unknown[],
     params: unknown,
     options: unknown,
     all: readonly unknown[],
   ): AsyncGenerator<T, void, undefined> {
-    this.prepare(op, [params, options], all);
+    this.prepare(op, [...segments, params, options], all);
     const filters = isPlainObject(params) ? params : {};
     const pageSize = walkCount(op, filters, "pageSize", 1) ?? MAX_PAGE_SIZE;
     const startOffset = walkCount(op, filters, "startOffset", 0) ?? 0;
     const signal = isPlainObject(options) && isAbortSignal(options.signal) ? options.signal : null;
     const request = (offset: number): PreparedRequest =>
-      this.prepare(op, [{ ...filters, pageSize, startOffset: offset }, options], all);
+      this.prepare(op, [...segments, { ...filters, pageSize, startOffset: offset }, options], all);
     yield* walkPages<T>({
       startOffset,
       page: (offset) => op.read(this.#transport, request(offset)),
@@ -388,7 +391,10 @@ export class Caller {
       }
       request.query[field.wire] = String(value);
     }
-    if (hasBody || op.paramsRequired) {
+    // A required params object of an operation with a body sends one even when
+    // empty (an update that sets nothing); a read such as tags.resolve has only
+    // query fields, and sends none.
+    if (hasBody || (op.paramsRequired && Object.values(fields).some((f) => f.in === "body"))) {
       request.body = serialize(op, bodyFields);
     }
   }
