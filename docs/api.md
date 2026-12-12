@@ -9,7 +9,8 @@ view; `test/spec-coverage.test.ts` checks it against the operation table.
 ## Base URL and headers
 
 The client targets `baseUrl + /api/v2` by default, or `baseUrl + /api/v1` with `apiVersion: "v1"` (for
-a server older than 2.0.0). Every request carries:
+a server older than 2.0.0). Every request carries the headers below, except the health probes, which
+go to `baseUrl + /health/*` with neither credential header (see [Health probes](#health-probes)):
 
 | Header | Source | Required |
 | ------ | ------ | -------- |
@@ -97,6 +98,8 @@ one tag or resource.
 | `client.tags.walkAuditLogs(tagId, params?, options?)` | GET | `/tags/{tagId}/audit-logs` | query: as `listAuditLogs()`, with `pageSize` → `limit` and `startOffset` → `offset` in place of those two; one request per page |
 | `client.resources.listAuditLogs(resourceType, resourceId, params?, options?)` | GET | `/resources/{resourceType}/{resourceId}/audit-logs` | query: `action`, `actorId`, `applicationId`, `operationId`, `includeGlobal`, `limit`, `offset` |
 | `client.resources.walkAuditLogs(resourceType, resourceId, params?, options?)` | GET | `/resources/{resourceType}/{resourceId}/audit-logs` | query: as `listAuditLogs()`, with `pageSize` → `limit` and `startOffset` → `offset` in place of those two; one request per page |
+| `client.health.live(options?)` | GET | `/health/live` | none; at the server root, not under `/api/{v}`; `options` takes only `signal` |
+| `client.health.ready(options?)` | GET | `/health/ready` | none; at the server root, not under `/api/{v}`; `options` takes only `signal` |
 
 Each camelCase key maps to its snake_case wire name (`applicationId` → `application_id`,
 `includeShared` → `include_shared`); `query` maps to `q`. Query booleans serialize to
@@ -154,6 +157,8 @@ table against the declarations the compiler emits.
 | `resources.walkAuditLogs` | `resourceType: string`, `resourceId: string` | `ResourceAuditLogsWalkParams`, optional | `AsyncIterableIterator<AuditLog>` |
 | `auditLogs.list` | — | `AuditLogListParams`, optional | `Promise<Page<AuditLog>>` |
 | `auditLogs.walk` | — | `AuditLogWalkParams`, optional | `AsyncIterableIterator<AuditLog>` |
+| `health.live` | — | — | `Promise<HealthStatus>` |
+| `health.ready` | — | — | `Promise<HealthStatus>` |
 
 ## Scoped calls
 
@@ -215,6 +220,40 @@ opts in (`includeGlobal`, or `scope: "global"`). `type` narrows the canonical ta
 through an alias is not filtered by it, so check `tag.type` when the type matters. A canonical tag
 wins over an alias with the same slug. A slug that matches nothing is a `ValidationError` whose `details` carry
 `slug`, not a `NotFoundError`.
+
+## Health probes
+
+`client.health` and the standalone `OctonomyHealth` probe the server without credentials:
+`GET {baseUrl}/health/live` and `GET {baseUrl}/health/ready` send no `Authorization`, `X-Tenant-ID`
+or `X-Actor-ID`. `new OctonomyHealth({ baseUrl, timeout?, fetch?, userAgent? })` holds no token, so a
+process that only checks the server needs none, and it may run where a browser `document` exists.
+Each probe takes only `{ signal }` and resolves to `HealthStatus { ok, status, httpStatus }`:
+
+| The server answers | The probe |
+| ------------------ | --------- |
+| any 2xx with `{"status": "<non-blank>"}` | resolves `ok: true` |
+| a 4xx or 5xx with `{"status": ...}`, e.g. 503 `{"status": "unavailable"}` | resolves `ok: false` |
+| a 2xx without a usable `status`, or with a body over 16 MiB | rejects with `OctonomyMalformedResponseError` (`not_json`, `envelope` or `response_too_large`) |
+| a 4xx or 5xx without one (or with a body over 64 KiB, which is not read) | rejects with an `ApiError` by status; its `context.apiVersion` is null, and a 404's Fix names the origin and any proxy path |
+| a 3xx | rejects with `OctonomyTransportError` reason `redirect`; it is not followed |
+| nothing: refused, timed out, aborted | rejects with `OctonomyTransportError` |
+
+So an outage arrives either way, and a readiness check handles both:
+
+```ts
+async function isReady(health: OctonomyHealth): Promise<boolean> {
+  try {
+    return (await health.ready({ signal: AbortSignal.timeout(2000) })).ok;
+  } catch (error) {
+    const { code, reason } = error as { code?: string; reason?: string };
+    console.warn("octonomy not ready:", code ?? reason);
+    return false;
+  }
+}
+```
+
+A probe is unauthenticated, so its answer does not prove which server answered. Make one
+authenticated read at startup to check the token, the tenant and the server together.
 
 ## Walking every page
 
@@ -418,6 +457,16 @@ Returned by `resources.replaceTags`.
 | `removed` | `number` |
 | `tags` | `Tag[]` |
 
+### `HealthStatus`
+
+Returned by `health.live`, `health.ready`.
+
+| Field | Type |
+| ----- | ---- |
+| `ok` | `boolean` |
+| `status` | `HealthState` |
+| `httpStatus` | `number` |
+
 ### `Assignment`
 
 Held in `AssignmentCreateResult`, `BulkAssignResult`.
@@ -468,6 +517,8 @@ browser runtime without `allowBrowser: true`). Neither error shows the token or 
   global rows only: rows with no application never appear in it. `changes` and `metadata` are plain objects, as the server
   recorded them. The `actorId` filter matches the recorded actor (`AuditLog.actorId`); it is not the
   `actorId` request option, which sends `X-Actor-ID` for the call itself, and a call may set both.
+- **Health:** a bare `{ status }`, the one body without an envelope, read into `HealthStatus`
+  ([Health probes](#health-probes)).
 - **Errors:** `{ error: { code, message, details, request_id } }` → a typed `ApiError` subclass.
 - **Malformed 2xx:** a success response missing its `{data}` / `{data, pagination}` envelope throws
   `OctonomyMalformedResponseError` (`statusCode`, `requestId` from the `X-Request-ID` header) instead
@@ -502,6 +553,3 @@ envelope's, else the `X-Request-ID` response header), `context`, `sideEffects`, 
 `docsUrl`. The string codes are available as `ErrorCode`. [`errors.md`](errors.md) lists every code
 and SDK reason with its Fix and retry policy.
 
-## Not yet implemented
-
-Health — see [roadmap.md](roadmap.md).

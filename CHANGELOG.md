@@ -106,6 +106,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   signature, scoped-call and model tables in `docs/api.md`, checked against the declarations.
 - `docs/spec-divergences.md`, recording where the server 3.2.2 differs from its generated specs,
   and the vendored v2 spec `docs/openapi-v2.yaml` beside v1's, both byte-identical to server `v3.2.2`.
+- Health probes ([#76](https://github.com/octoverse-id/octonomy-js/issues/76)):
+  - `client.health.live()` and `client.health.ready()` request `{baseUrl}/health/live` and
+    `/health/ready`, outside `/api/{v}`, sending no `Authorization`, `X-Tenant-ID` or `X-Actor-ID`.
+  - `OctonomyHealth`, built from `{ baseUrl, timeout?, fetch?, userAgent? }`, probes without
+    holding a token, and may run where a browser `document` exists.
+  - Both resolve to `HealthStatus { ok, status, httpStatus }`. A server that answers 503
+    `unavailable` resolves `ok: false`; a 2xx without a usable `status` rejects as malformed; a 4xx
+    or 5xx without one rejects with an `ApiError` whose `context.apiVersion` is null; a redirect or
+    no answer rejects with `OctonomyTransportError`. A probe takes only `{ signal }`.
 - Audit logs ([#74](https://github.com/octoverse-id/octonomy-js/issues/74)), with a token holding
   `audit:read`:
   - `client.auditLogs` (`AuditLogService`): `list()` and `walk()` read the server's record of each

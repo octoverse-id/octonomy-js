@@ -50,10 +50,12 @@ describe("the public-API report (ENG-23)", () => {
 describe("docs/api.md, against the declarations (DES-1)", () => {
   it("gives every method options last", () => {
     for (const method of shapes) {
+      // The health probes take only a signal, in their own options type.
+      const entry = OPERATIONS.find((operation) => operation.name === method.name);
       expect(method.parameters.at(-1), method.name).toEqual({
         name: "options",
         optional: true,
-        type: "RequestOptions | null",
+        type: entry?.base === "server" ? "HealthRequestOptions | null" : "RequestOptions | null",
       });
     }
   });
@@ -68,7 +70,8 @@ describe("docs/api.md, against the declarations (DES-1)", () => {
 
   it("writes out a scoped call for every method", () => {
     const calls = section("Scoped calls");
-    for (const operation of OPERATIONS) {
+    // A method that takes no namespace (a health probe) has no scoped call.
+    for (const operation of OPERATIONS.filter((entry) => entry.options.has("namespace"))) {
       const line = calls.split("\n").find((text) => text.includes(`client.${operation.name}(`));
       expect(line, operation.name).toMatch(/scoped\)/);
     }

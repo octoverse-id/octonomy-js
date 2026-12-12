@@ -1,7 +1,13 @@
-import { refusalDocsUrl } from "./error-table";
-import { type ConfigErrorReason, OctonomyConfigError } from "./errors";
+import {
+  DEFAULT_TIMEOUT_MS,
+  refuse,
+  requireObject,
+  validateEndpoint,
+  validateHeaderValue,
+  validateRuntime,
+} from "./config";
 import type { FetchLike } from "./fetch";
-import { baseUrlDefect, headerValueDefect, isPlainObject, typeOf } from "./guards";
+import { OctonomyHealth } from "./health";
 import { type ApiVersion, Caller } from "./operation";
 import { TagAliasService } from "./resources/aliases";
 import { AssignmentService } from "./resources/assignments";
@@ -10,12 +16,6 @@ import { ResourceService } from "./resources/resources";
 import { TagService } from "./resources/tags";
 import { VocabularyService } from "./resources/vocabularies";
 import { Transport } from "./transport";
-
-/** The default request timeout, in milliseconds. */
-export const DEFAULT_TIMEOUT_MS = 30_000;
-
-/** The largest delay `setTimeout` accepts (2³¹−1 ms, about 24.8 days). */
-const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 
 /** Configuration for the Octonomy client. */
 export interface OctonomyConfig {
@@ -96,6 +96,12 @@ export class Octonomy {
   readonly resources: ResourceService;
   /** Reads the audit log, the record of each change to the tenant's data (scope `audit:read`). */
   readonly auditLogs: AuditLogService;
+  /**
+   * Probes the server's liveness and readiness, without credentials: an
+   * `OctonomyHealth` on this client's `baseUrl`, `timeout`, `fetch` and
+   * `userAgent`, holding no token.
+   */
+  readonly health: OctonomyHealth;
   readonly #apiVersion: ApiVersion;
 
   /** @throws OctonomyConfigError when the configuration is invalid. */
@@ -119,6 +125,12 @@ export class Octonomy {
     this.assignments = new AssignmentService(caller);
     this.resources = new ResourceService(caller);
     this.auditLogs = new AuditLogService(caller);
+    this.health = new OctonomyHealth({
+      baseUrl: config.baseUrl,
+      timeout: config.timeout,
+      fetch: config.fetch,
+      userAgent: config.userAgent,
+    });
   }
 
   /** The API surface every request of this client uses (`/api/v1` or `/api/v2`). */
@@ -127,23 +139,9 @@ export class Octonomy {
   }
 }
 
-function refuse(reason: ConfigErrorReason, problem: string, fix: string): OctonomyConfigError {
-  return new OctonomyConfigError(`[${reason}] ${problem} Fix: ${fix}`, {
-    reason,
-    fix,
-    docsUrl: refusalDocsUrl("config", reason),
-  });
-}
-
 function validateConfig(config: OctonomyConfig): void {
-  if (!isPlainObject(config)) {
-    throw refuse(
-      "not_an_object",
-      `the config is ${typeOf(config)}, not a plain object.`,
-      "pass an object such as { baseUrl, token, tenantId }.",
-    );
-  }
-  validateKeys(config);
+  requireObject(config, "{ baseUrl, token, tenantId }");
+  validateKeys(config as unknown as Record<string, unknown>);
   if (
     typeof (globalThis as { document?: unknown }).document !== "undefined" &&
     config.allowBrowser !== true
@@ -162,25 +160,10 @@ function validateConfig(config: OctonomyConfig): void {
       throw refuse("missing_value", `${key} is required.`, `pass ${key} in the config.`);
     }
   }
-  for (const key of ["tenantId", "token", "actorId", "userAgent"] as const) {
-    const value = config[key];
-    if (value === undefined) {
-      continue;
-    }
-    const defect = headerValueDefect(value);
-    if (defect !== null) {
-      const hidden = key === "token" ? "; the value is not shown" : "";
-      throw refuse(
-        "invalid_header_value",
-        `${key} ${defect}${hidden}. It is sent as an HTTP header, and fetch would change or reject it.`,
-        `pass ${key} as printable ASCII with no surrounding whitespace.`,
-      );
-    }
+  for (const key of ["tenantId", "token", "actorId"] as const) {
+    validateHeaderValue(key, config[key]);
   }
-  const urlDefect = baseUrlDefect(config.baseUrl);
-  if (urlDefect !== null) {
-    throw refuse("invalid_base_url", urlDefect.problem, urlDefect.fix);
-  }
+  validateEndpoint(config);
   if (config.apiVersion !== undefined && config.apiVersion !== "v1" && config.apiVersion !== "v2") {
     throw refuse(
       "invalid_api_version",
@@ -188,21 +171,7 @@ function validateConfig(config: OctonomyConfig): void {
       'use "v2" for a server ≥2.0.0, or "v1" for an older one.',
     );
   }
-  validateTimeout(config.timeout);
-  if (config.fetch !== undefined && typeof config.fetch !== "function") {
-    throw refuse(
-      "invalid_fetch",
-      `fetch is ${typeOf(config.fetch)}, not a function.`,
-      "pass a function with the shape of fetch(), or omit it to use the global fetch.",
-    );
-  }
-  if (config.fetch === undefined && typeof globalThis.fetch !== "function") {
-    throw refuse(
-      "no_global_fetch",
-      "this runtime has no global fetch.",
-      "use Node.js 22 or later, or pass a fetch implementation as config.fetch.",
-    );
-  }
+  validateRuntime(config);
 }
 
 function validateKeys(config: Record<string, unknown>): void {
@@ -230,25 +199,6 @@ function validateKeys(config: Record<string, unknown>): void {
       `the config has the key \`${key}\`, which the client does not accept. Accepted keys: ` +
         `${[...CONFIG_KEYS].sort().join(", ")}.`,
       `remove \`${key}\`, or check its spelling.`,
-    );
-  }
-}
-
-function validateTimeout(timeout: unknown): void {
-  if (timeout === undefined) {
-    return;
-  }
-  if (
-    typeof timeout !== "number" ||
-    !Number.isInteger(timeout) ||
-    timeout < 0 ||
-    timeout > MAX_TIMEOUT_MS
-  ) {
-    const shown = typeof timeout === "number" ? String(timeout) : typeOf(timeout);
-    throw refuse(
-      "invalid_timeout",
-      `timeout must be an integer number of milliseconds from 0 to ${MAX_TIMEOUT_MS}, got ${shown}.`,
-      "pass a whole number of milliseconds, or 0 to disable the timeout.",
     );
   }
 }

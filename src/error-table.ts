@@ -305,7 +305,7 @@ const RESPONSE_ENTRIES: Readonly<Record<MalformedResponseReason, ErrorEntry>> = 
     "envelope",
     "OctonomyMalformedResponseError",
     "never",
-    "A 2xx whose JSON lacks the `{data}` or `{data, pagination}` envelope its endpoint guarantees.",
+    "A 2xx whose JSON lacks the `{data}` or `{data, pagination}` envelope its endpoint guarantees, or, from a health probe, a non-blank `status`.",
     "check that `baseUrl` is the Octonomy API's origin and that this SDK release supports the " +
       "server's version; if both hold, report the response to the SDK's maintainers.",
   ),
@@ -359,15 +359,15 @@ const CONFIG_ENTRIES: Readonly<Record<ConfigErrorReason, ErrorEntry>> = {
     "OctonomyConfigError",
     "never",
     "The config is not a plain object.",
-    "pass an object such as `{ baseUrl, token, tenantId }`.",
+    "pass an object: `{ baseUrl, token, tenantId }` for Octonomy, `{ baseUrl }` for OctonomyHealth.",
   ),
   missing_value: entry(
     "config",
     "missing_value",
     "OctonomyConfigError",
     "never",
-    "`baseUrl`, `token` or `tenantId` is missing or empty.",
-    "pass all three.",
+    "`baseUrl`, `token` or `tenantId` is missing or empty (OctonomyHealth needs only `baseUrl`).",
+    "pass each one the client needs: all three for Octonomy, `baseUrl` for OctonomyHealth.",
   ),
   invalid_header_value: entry(
     "config",

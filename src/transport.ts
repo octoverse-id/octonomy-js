@@ -21,8 +21,9 @@ import type {
   FetchLikeInit,
   FetchLikeResponse,
 } from "./fetch";
+import type { HealthStatus } from "./health";
 import { isRecord } from "./internal";
-import type { ApiVersion, Decode, DecodeOne, HttpMethod } from "./operation";
+import type { ApiVersion, Base, Decode, DecodeOne, HttpMethod } from "./operation";
 import { decodePagination, type Page } from "./pagination";
 import {
   causeCodeOf,
@@ -34,12 +35,17 @@ import {
 } from "./redact";
 import { VERSION } from "./version";
 
-/** Configuration the Transport needs; built by the Client from OctonomyConfig. */
+/**
+ * Configuration the Transport needs; built by the Client from OctonomyConfig,
+ * or by OctonomyHealth with no API version and no credentials.
+ */
 export interface TransportConfig {
   baseUrl: string;
-  apiVersion: ApiVersion;
-  token: string;
-  tenantId: string;
+  /** Null for a transport that reaches only the server root (the health probes). */
+  apiVersion: ApiVersion | null;
+  /** Null for the credential-free health transport, which sends neither header. */
+  token: string | null;
+  tenantId: string | null;
   actorId?: string;
   /** Milliseconds for the whole exchange, body included; 0 disables. */
   timeout: number;
@@ -55,7 +61,9 @@ export interface PreparedRequest {
   /** The SDK method, e.g. "tags.get". */
   operation: string;
   method: HttpMethod;
-  /** The encoded path under /api/{v}/, e.g. "tags/abc". */
+  /** Where `path` is rooted: under /api/{v}/, or at the server root. */
+  base: Base;
+  /** The encoded path under its base, e.g. "tags/abc". */
   path: string;
   /** True when resending the request unchanged is safe; see `Operation.idempotent`. */
   idempotent: boolean;
@@ -63,7 +71,7 @@ export interface PreparedRequest {
   success: readonly number[];
   /** For a write, the call that shows whether it was applied; null for a read. */
   reread: string | null;
-  /** "<METHOD> /api/{v}/<path>" for messages: the path, never the query string. */
+  /** "<METHOD> /api/{v}/<path>" (or "<METHOD> /<path>" at the server root) for messages, never the query string. */
   label: string;
   query: Record<string, string>;
   /** The JSON body text, when the request has one. */
@@ -103,12 +111,14 @@ interface Received {
 
 /**
  * Transport is the single HTTP entry point. It builds requests under the
- * /api/{v} prefix, attaches the auth/tenant headers, sends them through the
- * platform `fetch` (or the injected one), and converts non-2xx responses into
- * typed errors.
+ * /api/{v} prefix (or at the server root, for the health probes), attaches
+ * the auth/tenant headers (none on the credential-free health transport),
+ * sends them through the platform `fetch` (or the injected one), and
+ * converts non-2xx responses into typed errors.
  *
  * Services read a 2xx only through one(), many() or none(), chosen by the
- * endpoint's response shape. None of them hands a service the raw body, so a
+ * endpoint's response shape; the health probes read their bare `{status}`
+ * through probe(), the one reader without an envelope. None of them hands a service the raw body, so a
  * service cannot map the envelope itself and get a zero-valued model back
  * (octonomy-js#49).
  *
@@ -126,12 +136,14 @@ export class Transport {
   readonly #fetch: FetchLike;
   /** True when the caller injected `fetch`: a wrapper may have dispatched before failing. */
   readonly #injected: boolean;
-  readonly #apiVersion: ApiVersion;
-  readonly #root: string;
-  /** The root's path (a baseUrl path prefix plus /api/{v}), for error contexts. */
-  readonly #rootPath: string;
+  readonly #apiVersion: ApiVersion | null;
+  /** The server root: `baseUrl` without a trailing slash. */
+  readonly #server: string;
+  /** The server root's path (a baseUrl path prefix, or ""), for error contexts. */
+  readonly #serverPath: string;
   readonly #origin: string;
   readonly #headers: Readonly<Record<string, string>>;
+  /** The token to scrub from what an error retains; "" when there is none. */
   readonly #token: string;
   readonly #actorId: string | null;
   readonly #timeout: number;
@@ -143,19 +155,40 @@ export class Transport {
     this.#fetch = config.fetch ?? ((input, init) => globalThis.fetch(input, init));
     this.#injected = config.fetch !== undefined;
     this.#apiVersion = config.apiVersion;
-    this.#root = `${config.baseUrl.replace(/\/+$/, "")}/api/${config.apiVersion}`;
-    const root = new URL(this.#root);
-    this.#rootPath = root.pathname.replace(/\/+$/, "");
-    this.#origin = root.origin;
-    this.#token = config.token;
+    this.#server = config.baseUrl.replace(/\/+$/, "");
+    const server = new URL(this.#server);
+    this.#serverPath = server.pathname.replace(/\/+$/, "");
+    this.#origin = server.origin;
+    this.#token = config.token ?? "";
     this.#actorId = config.actorId ?? null;
     this.#timeout = config.timeout;
-    this.#headers = {
-      Authorization: `Bearer ${config.token}`,
-      "X-Tenant-ID": config.tenantId,
+    const headers: Record<string, string> = {
       Accept: "application/json",
       "User-Agent": config.userAgent ?? `octonomy-js/${VERSION}`,
     };
+    // The health transport has no credentials, and sends neither header
+    // (CEO-SR10): a probe needs none, and a process that only probes should
+    // hold no token.
+    if (config.token !== null && config.tenantId !== null) {
+      headers.Authorization = `Bearer ${config.token}`;
+      headers["X-Tenant-ID"] = config.tenantId;
+    }
+    this.#headers = headers;
+  }
+
+  /** The API version of a request under /api/{v}; only the health transport has none. */
+  #version(): ApiVersion {
+    if (this.#apiVersion === null) {
+      throw new Error("internal: an /api request on a transport without an API version");
+    }
+    return this.#apiVersion;
+  }
+
+  /** The request URL: its base, the service's path and its query string. */
+  #url(args: PreparedRequest): string {
+    const root = args.base === "server" ? this.#server : `${this.#server}/api/${this.#version()}`;
+    const search = new URLSearchParams(args.query).toString();
+    return search === "" ? `${root}/${args.path}` : `${root}/${args.path}?${search}`;
   }
 
   /**
@@ -174,7 +207,7 @@ export class Transport {
       throw malformed(received, "envelope", 'expected a non-empty JSON object under "data"');
     }
     const response = { status: received.status };
-    return decoding(received, () => decode(new Raw(data, "data", this.#apiVersion), response));
+    return decoding(received, () => decode(new Raw(data, "data", this.#version()), response));
   }
 
   /**
@@ -207,7 +240,7 @@ export class Transport {
     if (!isRecord(pagination)) {
       throw malformed(received, "envelope", 'expected a JSON object under "pagination"');
     }
-    const version = this.#apiVersion;
+    const version = this.#version();
     const page = decoding(received, () => ({
       data: rows.map((row, index) => decode(new Raw(row, `data[${index}]`, version))),
       pagination: decodePagination(new Raw(pagination, "pagination", version)),
@@ -250,8 +283,45 @@ export class Transport {
     }
   }
 
+  /**
+   * Read a health probe's bare `{status}` body: the one reader without an
+   * envelope (CEO-SR10). A non-blank `status` string is the answer at any
+   * HTTP status: `ok` is true on a 2xx and false otherwise, as for the 503
+   * `unavailable`. Without one, a 2xx is malformed and any other status is
+   * an ApiError.
+   */
+  async probe(args: PreparedRequest): Promise<HealthStatus> {
+    const { response, body, facts } = await this.answer(args);
+    const ok = response.status >= 200 && response.status < 300;
+    const status = body.json ? healthStatusOf(body.value) : null;
+    if (status !== null) {
+      return { ok, status, httpStatus: response.status };
+    }
+    if (!ok) {
+      throw apiErrorFor(facts, response.status, body.json ? body.value : null, response.requestId);
+    }
+    throw malformedErrorFor(
+      facts,
+      body.json ? "envelope" : "not_json",
+      response.status,
+      response.requestId,
+      "expected a JSON object with a non-blank `status` string",
+    );
+  }
+
   /** Send the request and return the 2xx; throw a typed error for anything else. */
   private async send(args: PreparedRequest): Promise<Received> {
+    const { response, body, facts } = await this.answer(args);
+    if (response.status < 200 || response.status >= 300) {
+      throw apiErrorFor(facts, response.status, body.json ? body.value : null, response.requestId);
+    }
+    return { status: response.status, body, requestId: response.requestId, facts };
+  }
+
+  /** Send the request and decode whatever body came back, at any status. */
+  private async answer(
+    args: PreparedRequest,
+  ): Promise<{ response: Exchanged; body: Decoded; facts: RequestFacts }> {
     const headers: Record<string, string> = { ...this.#headers };
     if (this.#actorId !== null) {
       headers["X-Actor-ID"] = this.#actorId;
@@ -264,12 +334,9 @@ export class Transport {
     }
 
     const facts = this.facts(args);
-    const response = await this.exchange(buildUrl(this.#root, args), init, args, facts);
+    const response = await this.exchange(this.#url(args), init, args, facts);
     const body: Decoded = response.text === null ? { json: false } : decodeBody(response.text);
-    if (response.status < 200 || response.status >= 300) {
-      throw apiErrorFor(facts, response.status, body.json ? body.value : null, response.requestId);
-    }
-    return { status: response.status, body, requestId: response.requestId, facts };
+    return { response, body, facts };
   }
 
   /**
@@ -290,9 +357,14 @@ export class Transport {
     // context is serialized with the error.
     const requestId = args.headers["X-Request-ID"];
     const context: RequestContext = Object.freeze({
-      apiVersion: this.#apiVersion,
+      apiVersion: args.base === "server" ? null : this.#version(),
       method: args.method,
-      path: scrubText(`${this.#rootPath}/${args.path}`, token),
+      path: scrubText(
+        args.base === "server"
+          ? `${this.#serverPath}/${args.path}`
+          : `${this.#serverPath}/api/${this.#version()}/${args.path}`,
+        token,
+      ),
       query: Object.freeze(query),
       namespace:
         namespaceType !== undefined && namespaceId !== undefined
@@ -487,10 +559,13 @@ export class Transport {
   }
 }
 
-/** The request URL: the API root, the service's path and its query string. */
-function buildUrl(root: string, args: PreparedRequest): string {
-  const search = new URLSearchParams(args.query).toString();
-  return search === "" ? `${root}/${args.path}` : `${root}/${args.path}?${search}`;
+/** A health body's `status`: a non-blank string, or null for anything else. */
+function healthStatusOf(value: unknown): string | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const status = value.status;
+  return typeof status === "string" && status.trim() !== "" ? status : null;
 }
 
 function ignore(): void {}

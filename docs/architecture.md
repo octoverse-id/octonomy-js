@@ -11,11 +11,13 @@ file and changing the types, the operation entries and the mapper.
 | ---- | -------------- |
 | `src/index.ts` | The public surface — re-exports the client, types, and error classes. |
 | `src/client.ts` | `Octonomy` class + `OctonomyConfig`; validates config (refusing with `OctonomyConfigError`) and wires services. |
+| `src/config.ts` | The config checks `Octonomy` and `OctonomyHealth` share (`baseUrl`, `timeout`, `fetch`, `userAgent`) and the default timeout; `@internal`. |
+| `src/health.ts` | `OctonomyHealth`, `HealthStatus` and the health probe entries: a client on its own transport with no API version and no credentials, which `Octonomy.health` also builds. |
 | `src/request.ts` | The public per-call types: `RequestOptions` and `Namespace`. |
-| `src/operation.ts` | The operation table's building blocks (`operation()`, `query()`/`body()` fields, the `one()`/`many()`/`none()` readers) and `Caller`, which checks a call against its entry, builds the request and hands it to `Transport`; `@internal`. |
+| `src/operation.ts` | The operation table's building blocks (`operation()`, `query()`/`body()` fields, the `one()`/`many()`/`none()` readers and the health probes' `probe()`) and `Caller`, which checks a call against its entry, builds the request and hands it to `Transport`; `@internal`. |
 | `src/operations.ts` | `OPERATIONS`: every service's entries in one list, read by the docs and coverage tests; `@internal`. |
 | `src/guards.ts` | The pre-send checks (header values, namespaces, path segments, `baseUrl`, JSON bodies), each describing a defect without echoing the value; `@internal`. |
-| `src/transport.ts` | `Transport`: builds `/api/{apiVersion}` URLs, sets headers, runs each `fetch` and body read under one deadline (the client timeout or the caller's `signal`), refuses redirects, reads the body up to its cap and cancels any body it does not finish, maps status → error, and checks the success status and the response envelope in `one()` / `many()` / `none()`. |
+| `src/transport.ts` | `Transport`: builds `/api/{apiVersion}` URLs (or server-root ones for the health probes), sets headers (none of the credentials on the health transport), runs each `fetch` and body read under one deadline (the client timeout or the caller's `signal`), refuses redirects, reads the body up to its cap and cancels any body it does not finish, maps status → error, and checks the success status and the response envelope in `one()` / `many()` / `none()`. |
 | `src/fetch.ts` | `FetchLike` and its request/response types: the structural `fetch` shape the transport calls (the global `fetch` or an injected one). |
 | `src/redact.ts` | The allowlists of platform error names and codes a transport error may copy from an underlying failure, and the token scrub every retained error string passes through; `@internal`. |
 | `src/errors.ts` | `OctonomyError` base (brand-checked `instanceof`); `ApiError` and its subclasses; `OctonomyConfigError`, `OctonomyUsageError`, `OctonomyTransportError`, `OctonomyMalformedResponseError`, `OctonomyWalkInterruptedError`; `RequestContext`; `isApiError`; `ErrorCode`. |
@@ -36,8 +38,9 @@ file and changing the types, the operation entries and the mapper.
    (`X-Actor-ID`, `X-Request-ID`, `X-Namespace-Type`/`X-Namespace-ID`), and calls the entry's reader:
    `transport.one()`, `many()` or `none()`, picked by the endpoint's response shape, with its
    `fromApi` mapper.
-2. `Transport` builds `baseUrl + "/api/" + apiVersion + "/" + path` plus the query string, adds the
-   auth/tenant headers (and `Content-Type: application/json` when there is a body), and calls `fetch`
+2. `Transport` builds `baseUrl + "/api/" + apiVersion + "/" + path` plus the query string (a health
+   probe's entry is rooted at `baseUrl` itself), adds the auth/tenant headers (the health transport
+   has none) (and `Content-Type: application/json` when there is a body), and calls `fetch`
    with `redirect: "manual"`. The fetch and the body read run as one task, raced against a deadline
    that the client timeout (default 30 s) or the caller's `signal` settles, so the call settles on time
    even when an injected `fetch` ignores `signal`. At the deadline the `AbortController` fires and the
@@ -129,4 +132,4 @@ To add a resource, follow `src/resources/tags.ts`:
 4. Add `makeClient`-based Vitest tests that replay captured fixtures, regenerate
    `docs/public-api.md`, update `docs/api.md`'s tables, and add a CHANGELOG entry.
 
-See [roadmap.md](roadmap.md) for the queued resources.
+See [roadmap.md](roadmap.md) for what comes next.

@@ -11,10 +11,7 @@ import { OPERATIONS } from "../src/operations";
 // PENDING to empty; it is empty before PR 9 merges.
 
 /** Spec operations no SDK method implements yet, with the PR that adds each. */
-const PENDING: Record<string, string> = {
-  "GET /health/live": "PR 6",
-  "GET /health/ready": "PR 6",
-};
+const PENDING: Record<string, string> = {};
 
 /**
  * Inputs of an implemented operation the SDK does not map yet, as
@@ -333,9 +330,9 @@ describe("spec coverage catches", () => {
   });
 
   it("a spec operation that is neither implemented nor pending", () => {
-    const { "GET /health/live": _live, ...pending } = PENDING;
+    const operations = OPERATIONS.filter((operation) => operation.name !== "health.live");
 
-    expect(coverageProblems({ ...current, pending })).toEqual([
+    expect(coverageProblems({ ...current, operations })).toEqual([
       "GET /health/live: no SDK operation, and not pending",
     ]);
   });

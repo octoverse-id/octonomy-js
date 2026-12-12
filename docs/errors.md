@@ -232,7 +232,7 @@ request also carry `context` (the request, never the token, headers or body), `s
 ### `envelope`
 
 - **Class:** `OctonomyMalformedResponseError`
-- **Meaning:** A 2xx whose JSON lacks the `{data}` or `{data, pagination}` envelope its endpoint guarantees.
+- **Meaning:** A 2xx whose JSON lacks the `{data}` or `{data, pagination}` envelope its endpoint guarantees, or, from a health probe, a non-blank `status`.
 - **Fix:** Check that `baseUrl` is the Octonomy API's origin and that this SDK release supports the server's version; if both hold, report the response to the SDK's maintainers.
 - **Retryable:** never: resending unchanged fails the same way.
 
@@ -289,7 +289,7 @@ request also carry `context` (the request, never the token, headers or body), `s
 
 - **Class:** `OctonomyConfigError`
 - **Meaning:** The config is not a plain object.
-- **Fix:** Pass an object such as `{ baseUrl, token, tenantId }`.
+- **Fix:** Pass an object: `{ baseUrl, token, tenantId }` for Octonomy, `{ baseUrl }` for OctonomyHealth.
 - **Retryable:** never: resending unchanged fails the same way.
 
 <a id="config-missing_value"></a>
@@ -297,8 +297,8 @@ request also carry `context` (the request, never the token, headers or body), `s
 ### `missing_value`
 
 - **Class:** `OctonomyConfigError`
-- **Meaning:** `baseUrl`, `token` or `tenantId` is missing or empty.
-- **Fix:** Pass all three.
+- **Meaning:** `baseUrl`, `token` or `tenantId` is missing or empty (OctonomyHealth needs only `baseUrl`).
+- **Fix:** Pass each one the client needs: all three for Octonomy, `baseUrl` for OctonomyHealth.
 - **Retryable:** never: resending unchanged fails the same way.
 
 <a id="config-invalid_header_value"></a>

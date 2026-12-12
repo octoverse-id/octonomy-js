@@ -226,6 +226,18 @@ export declare class ForbiddenError extends ApiError {
     constructor(message: string, fields: ApiErrorFields);
 }
 
+export interface HealthRequestOptions {
+    signal?: AbortSignal;
+}
+
+export type HealthState = OpenEnum<"ok" | "unavailable">;
+
+export interface HealthStatus {
+    ok: boolean;
+    status: HealthState;
+    httpStatus: number;
+}
+
 export interface ListOptions {
     limit?: number;
     offset?: number;
@@ -256,6 +268,7 @@ export declare class Octonomy {
     readonly assignments: AssignmentService;
     readonly resources: ResourceService;
     readonly auditLogs: AuditLogService;
+    readonly health: OctonomyHealth;
     constructor(config: OctonomyConfig);
     get apiVersion(): ApiVersion;
 }
@@ -287,6 +300,20 @@ export declare class OctonomyError extends Error {
 export interface OctonomyErrorFields {
     fix: string;
     docsUrl: string;
+}
+
+export declare class OctonomyHealth {
+    #private;
+    constructor(config: OctonomyHealthConfig);
+    live(options?: HealthRequestOptions | null): Promise<HealthStatus>;
+    ready(options?: HealthRequestOptions | null): Promise<HealthStatus>;
+}
+
+export interface OctonomyHealthConfig {
+    baseUrl: string;
+    timeout?: number;
+    fetch?: FetchLike;
+    userAgent?: string;
 }
 
 export declare class OctonomyMalformedResponseError extends OctonomyError {

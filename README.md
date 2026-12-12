@@ -9,8 +9,8 @@ multi-tenant, multi-application tag management and taxonomy service. A hand-writ
 for the REST API (**v2** by default, **v1** for servers older than 2.0.0) with no runtime dependencies
 (it uses the platform `fetch`), shipped as dual ESM + CJS with full type declarations.
 
-> **Status:** `0.1.0` — early. The transport, auth, error, and pagination foundation plus the
-> **Vocabularies** and **Tags** resources are implemented. The remaining resources are tracked in
+> **Status:** pre-release. Every REST operation of Octonomy server 3.2.2 is implemented: vocabularies,
+> tags, aliases, assignments, resource tags, audit logs and the health probes. What comes next is in
 > [`docs/roadmap.md`](docs/roadmap.md).
 
 ## Install
@@ -203,6 +203,33 @@ for await (const tag of client.tags.walk({ type: "label" })) {
 A failure after the first page throws `OctonomyWalkInterruptedError`; pass its `reachedOffset` back
 as `startOffset` to resume. [`docs/api.md`](docs/api.md#walking-every-page) has the details.
 
+## Health probes
+
+`client.health.live()` and `client.health.ready()` probe the server at `{baseUrl}/health/*`, with no
+credentials. A process that only checks the server can use `new OctonomyHealth({ baseUrl })`, which
+holds no token. An outage arrives either as `ok: false` (the server answered 503 `unavailable`) or as
+a rejection (no answer, or an answer without a `status`, such as a proxy's 502), so a readiness check
+handles both:
+
+```ts
+import { OctonomyHealth } from "@octoverse-id/octonomy";
+
+const health = new OctonomyHealth({ baseUrl: process.env.OCTONOMY_BASE_URL ?? "" });
+
+async function isReady(): Promise<boolean> {
+  try {
+    return (await health.ready({ signal: AbortSignal.timeout(2000) })).ok;
+  } catch (error) {
+    const { code, reason } = error as { code?: string; reason?: string };
+    console.warn("octonomy not ready:", code ?? reason);
+    return false;
+  }
+}
+```
+
+A probe is unauthenticated, so it does not prove which server answered: make one authenticated read
+at startup as well. See [`docs/api.md`](docs/api.md#health-probes).
+
 ## Implemented resources
 
 | Resource | Status |
@@ -213,7 +240,7 @@ as `startOffset` to resume. [`docs/api.md`](docs/api.md#walking-every-page) has 
 | Assignments (`client.assignments`) | ✅ create / remove / bulkAssign / bulkRemove |
 | Resource tags (`client.resources`) | ✅ listTags / walkTags / replaceTags, listAuditLogs / walkAuditLogs |
 | Audit logs (`client.auditLogs`, scope `audit:read`) | ✅ list / walk |
-| Health | 🚧 see [`docs/roadmap.md`](docs/roadmap.md) |
+| Health (`client.health`, or `OctonomyHealth` without credentials) | ✅ live / ready |
 
 ## Common commands
 
@@ -232,7 +259,7 @@ make help           # list all targets
 - [Development](docs/development.md) — setup, quality gates, testing.
 - [Versioning](docs/versioning.md) — SemVer policy and which server contract this SDK targets.
 - [Release](docs/release.md) — the release runbook: staged npm publishing, approval and recovery.
-- [Roadmap](docs/roadmap.md) — the backlog of remaining resources.
+- [Roadmap](docs/roadmap.md) — what comes next, and the recipe for adding an endpoint.
 - [CHANGELOG](CHANGELOG.md)
 
 ## Contributing & security

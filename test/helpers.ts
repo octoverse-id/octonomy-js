@@ -175,7 +175,10 @@ export function expectCapturedRequest(
   expect(new URL(request.url).pathname).toBe(wanted.path);
   expect(query(request)).toEqual(wanted.query);
   expect(request.body === undefined ? null : JSON.parse(request.body)).toEqual(wanted.body);
-  expect(header(request, "Authorization")).toMatch(/^Bearer \S+$/);
+  // A health capture sent no credentials, and neither may the SDK.
+  expect(header(request, "Authorization")).toMatch(
+    wanted.credential === "none" ? /^$/ : /^Bearer \S+$/,
+  );
   expect(header(request, "X-Tenant-ID")).toBe(wanted.headers["X-Tenant-ID"] ?? "");
   expect(header(request, "X-Namespace-Type")).toBe(wanted.headers["X-Namespace-Type"] ?? "");
   expect(header(request, "X-Namespace-ID")).toBe(wanted.headers["X-Namespace-ID"] ?? "");

@@ -431,6 +431,7 @@ describe("over a real socket", () => {
       await transport.none({
         operation: "assignments.remove",
         method: "DELETE",
+        base: "api",
         path: "tag-assignments",
         idempotent: false,
         success: [204],
