@@ -452,7 +452,7 @@ request also carry `context` (the request, never the token, headers or body), `s
 ### `invalid_slot`
 
 - **Class:** `OctonomyUsageError`
-- **Meaning:** A params or options argument that is not a plain object.
+- **Meaning:** A params or options argument that is not a plain object, or a `verifyWebhook` input that is not one.
 - **Fix:** Pass an object literal, or undefined.
 - **Retryable:** never: resending unchanged fails the same way.
 
@@ -479,7 +479,7 @@ request also carry `context` (the request, never the token, headers or body), `s
 ### `invalid_param_value`
 
 - **Class:** `OctonomyUsageError`
-- **Meaning:** A query value that is not a string, number or boolean, or a `signal` that is not an AbortSignal.
+- **Meaning:** A query value that is not a string, number or boolean, a `signal` that is not an AbortSignal, or a `verifyWebhook` `signatureHeader` that is not a string, null or undefined.
 - **Fix:** Pass the value the method's types name.
 - **Retryable:** never: resending unchanged fails the same way.
 
@@ -490,6 +490,33 @@ request also carry `context` (the request, never the token, headers or body), `s
 - **Class:** `OctonomyUsageError`
 - **Meaning:** A request body JSON cannot encode: a cycle or a bigint.
 - **Fix:** Pass plain JSON values: strings, numbers, booleans, null, arrays and plain objects.
+- **Retryable:** never: resending unchanged fails the same way.
+
+<a id="usage-invalid_webhook_secret"></a>
+
+### `invalid_webhook_secret`
+
+- **Class:** `OctonomyUsageError`
+- **Meaning:** `verifyWebhook`'s `secret` is empty or not a string, as an unset environment variable gives (a signature under an empty key proves nothing), or the runtime's Web Crypto refused it as an HMAC key.
+- **Fix:** Pass the secret the server signs with, its `OCTONOMY_WEBHOOK_SIGNING_SECRET`.
+- **Retryable:** never: resending unchanged fails the same way.
+
+<a id="usage-invalid_webhook_body"></a>
+
+### `invalid_webhook_body`
+
+- **Class:** `OctonomyUsageError`
+- **Meaning:** `verifyWebhook`'s `rawBody` is not the body as received: not a string, `ArrayBuffer` or typed array (such as the object a JSON body parser made), or a buffer that was transferred.
+- **Fix:** Pass the bytes received, before any parsing: `express.raw()` gives a Buffer, a Web `Request` gives `await request.arrayBuffer()`.
+- **Retryable:** never: resending unchanged fails the same way.
+
+<a id="usage-no_web_crypto"></a>
+
+### `no_web_crypto`
+
+- **Class:** `OctonomyUsageError`
+- **Meaning:** The runtime has no Web Crypto (`globalThis.crypto.subtle`), which `verifyWebhook` uses, or its HMAC verify failed.
+- **Fix:** Use Node.js 22 or later, or another runtime with Web Crypto's HMAC.
 - **Retryable:** never: resending unchanged fails the same way.
 
 ## Interrupted walks (`OctonomyWalkInterruptedError`)

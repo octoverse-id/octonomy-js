@@ -106,6 +106,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   signature, scoped-call and model tables in `docs/api.md`, checked against the declarations.
 - `docs/spec-divergences.md`, recording where the server 3.2.2 differs from its generated specs,
   and the vendored v2 spec `docs/openapi-v2.yaml` beside v1's, both byte-identical to server `v3.2.2`.
+- Webhook signature verification ([#78](https://github.com/octoverse-id/octonomy-js/issues/78)):
+  - `verifyWebhook({ secret, signatureHeader, rawBody })` resolves `true` only when
+    `X-Octonomy-Signature` is exactly `sha256=` and the 64 hex digits (either case, surrounding
+    spaces and tabs trimmed) of the HMAC-SHA256 of `rawBody`'s bytes under `secret`, compared in
+    constant time through Web Crypto. A missing, malformed or wrong signature resolves `false`.
+  - `verifyWebhookDetailed(...)` resolves `{ valid, reason }`, `reason` being `missing_header`,
+    `bad_prefix`, `malformed_hex` or `mismatch` (null when valid).
+  - `rawBody` is `string | ArrayBuffer | ArrayBufferView`; `signatureHeader` is
+    `string | null | undefined`.
+  - Both reject with `OctonomyUsageError` for an empty secret (`invalid_webhook_secret`), a `rawBody`
+    that is neither bytes nor a string, or a transferred buffer (`invalid_webhook_body`), an input key
+    or argument they do not take, or a runtime whose Web Crypto is missing or fails (`no_web_crypto`),
+    never echoing the secret. The body's bytes are copied at the call.
+  - Tested against octonomy-go's signature vectors, vendored and pinned. An empty body with its own
+    correct digest verifies: the SDK checks the HMAC alone, as octonomy-php does.
+  - `docs/api.md` gives Express, Fastify and Web `Request` recipes, deduping on the signed `id`,
+    rotation and a checklist for an unexpected `false`; `examples/webhook-receiver.ts` is a
+    complete receiver.
 - Health probes ([#76](https://github.com/octoverse-id/octonomy-js/issues/76)):
   - `client.health.live()` and `client.health.ready()` request `{baseUrl}/health/live` and
     `/health/ready`, outside `/api/{v}`, sending no `Authorization`, `X-Tenant-ID` or `X-Actor-ID`.

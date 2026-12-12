@@ -24,6 +24,7 @@ passed while returning empty models. The fake `fetch` refuses any other 2xx. The
 | - | - |
 | Fixtures | [`octoverse-id/octonomy-php`](https://github.com/octoverse-id/octonomy-php) `resources/fixtures/` at commit `35f2f79e18c368469bdb716f0adf1d2480218826` |
 | Behavior vectors | [`octoverse-id/octonomy-go`](https://github.com/octoverse-id/octonomy-go) `testdata/behavior_vectors.json` at commit `676486caf50bbdc0dd9655f09e228e086411f6ca` |
+| Signature vectors | [`octoverse-id/octonomy-go`](https://github.com/octoverse-id/octonomy-go) `webhook/testdata/signature_vectors.json` at commit `676486caf50bbdc0dd9655f09e228e086411f6ca`, the file octonomy-php vendors too. octonomy-go's `generate_vectors.py` writes it with the server's own signing code (`octonomy/events/dispatch.py::_webhook_signature`). `test/webhook.test.ts` maps each vector's language-neutral `reason` to this SDK's outcome, and fails on a vector it has not classified. |
 | Specs | [`octoverse-id/octonomy`](https://github.com/octoverse-id/octonomy) `docs/openapi.yaml` and `docs/openapi-v2.yaml` at tag `v3.2.2` (commit `872837b8b6e67ad36b83d01a9540c3bcc87efb60`) |
 | Server | Octonomy `3.2.2`, image `ghcr.io/octoverse-id/octonomy:3.2.2@sha256:9ccf69eb81d085a2932b320d5c04305a32f46ae23ca4b67a430639b806a13187` |
 | Generator | octonomy-php `scripts/capture-fixtures.php` (ids, times and request ids are normalized) |

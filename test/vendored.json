@@ -593,6 +593,12 @@
       "commit": "676486caf50bbdc0dd9655f09e228e086411f6ca",
       "path": "testdata/behavior_vectors.json",
       "sha256": "f780d9a2f1de31c799cc202b1f79ac38771f68590db1cd7abc23c612a710348a"
+    },
+    "test/vectors/signature_vectors.json": {
+      "repository": "octoverse-id/octonomy-go",
+      "commit": "676486caf50bbdc0dd9655f09e228e086411f6ca",
+      "path": "webhook/testdata/signature_vectors.json",
+      "sha256": "31fedf547c3029d419b5b2daac973bb1b106339ee3ef631a2c290ae71f0397b0"
     }
   }
 }

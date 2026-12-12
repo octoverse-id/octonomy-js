@@ -200,7 +200,10 @@ export type UsageErrorReason =
   | "unknown_key"
   | "request_option_in_params"
   | "invalid_param_value"
-  | "unserializable_body";
+  | "unserializable_body"
+  | "invalid_webhook_secret"
+  | "invalid_webhook_body"
+  | "no_web_crypto";
 
 /** The fields of OctonomyUsageError. */
 export interface UsageErrorFields extends OctonomyErrorFields {
@@ -221,6 +224,10 @@ const USAGE_ERROR = Symbol.for("@octoverse-id/octonomy:OctonomyUsageError");
  * These are the SDK's only checks of its own: each one stops a request that
  * would reach a different endpoint, a different scope, or fail inside `fetch`
  * with an untyped error. Everything else is left to the server.
+ *
+ * `verifyWebhook` also rejects with one, for the receiver's own wiring: an
+ * empty secret, a `rawBody` that is not the bytes received, or a runtime
+ * without Web Crypto. It never echoes the secret.
  */
 export class OctonomyUsageError extends OctonomyError {
   /** What was wrong with the call. */

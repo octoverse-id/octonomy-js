@@ -125,3 +125,5 @@ export type {
 export { VocabularyService } from "./resources/vocabularies";
 
 export { VERSION } from "./version";
+export type { WebhookRejection, WebhookVerification, WebhookVerifyInput } from "./webhook";
+export { verifyWebhook, verifyWebhookDetailed } from "./webhook";

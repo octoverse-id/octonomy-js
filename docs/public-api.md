@@ -667,7 +667,7 @@ export interface UsageErrorFields extends OctonomyErrorFields {
     operation: string;
 }
 
-export type UsageErrorReason = "namespace_on_v1" | "include_global_on_v1" | "invalid_namespace" | "invalid_header_value" | "invalid_path_segment" | "missing_argument" | "surplus_argument" | "invalid_slot" | "unknown_key" | "request_option_in_params" | "invalid_param_value" | "unserializable_body";
+export type UsageErrorReason = "namespace_on_v1" | "include_global_on_v1" | "invalid_namespace" | "invalid_header_value" | "invalid_path_segment" | "missing_argument" | "surplus_argument" | "invalid_slot" | "unknown_key" | "request_option_in_params" | "invalid_param_value" | "unserializable_body" | "invalid_webhook_secret" | "invalid_webhook_body" | "no_web_crypto";
 
 export declare const VERSION: string;
 
@@ -749,8 +749,28 @@ export interface WalkOptions {
     startOffset?: number;
 }
 
+export type WebhookRejection = "missing_header" | "bad_prefix" | "malformed_hex" | "mismatch";
+
+export type WebhookVerification = {
+    valid: true;
+    reason: null;
+} | {
+    valid: false;
+    reason: WebhookRejection;
+};
+
+export interface WebhookVerifyInput {
+    secret: string;
+    signatureHeader: string | null | undefined;
+    rawBody: string | ArrayBuffer | ArrayBufferView;
+}
+
 export declare function isApiError(error: unknown): error is ApiError;
 export declare function isApiError<C extends string>(error: unknown, code: C): error is ApiError & {
     readonly code: C;
 };
+
+export declare function verifyWebhook(input: WebhookVerifyInput): Promise<boolean>;
+
+export declare function verifyWebhookDetailed(input: WebhookVerifyInput): Promise<WebhookVerification>;
 ```
