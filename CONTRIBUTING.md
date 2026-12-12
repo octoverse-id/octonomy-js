@@ -14,7 +14,10 @@ npm test
 
 Install with `--ignore-scripts`, as CI does, so no dependency's install script runs on your machine.
 
-Requires Node 22+. There are no runtime dependencies; everything installed is a devDependency.
+Developing needs Node 22.18+ or 24.11+, because the build tool (tsup 9) does. The published
+package itself supports Node 22.0.0 and later. CI's `floor` job installs the built tarball on Node
+22.0.0, and `make floor-check` runs the same check on your Node. There are no runtime dependencies;
+everything installed is a devDependency.
 
 ## Quality gates
 
