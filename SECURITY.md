@@ -2,12 +2,15 @@
 
 ## Supported versions
 
-This SDK is pre-1.0. Security fixes are applied to the latest `0.x` release.
+Security fixes go to the newest release: the newest `1.x` once `1.0.0` is out, and until then the
+newest `1.0.0` prerelease on npm's `next` dist-tag. Older versions are not patched; upgrade to get a
+fix.
 
 | Version | Supported |
 | ------- | --------- |
-| 0.1.x   | ✅        |
-| < 0.1   | ❌        |
+| The newest `1.x` release | ✅ |
+| The newest `1.0.0-alpha.N` or `1.0.0-rc.N`, until `1.0.0` is released | ✅ |
+| Anything older, and the `0.0.0` placeholder (it has no code) | ❌ |
 
 ## Reporting a vulnerability
 
