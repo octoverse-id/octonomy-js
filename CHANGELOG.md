@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.0.0-alpha.1] - 2026-12-10
+## [1.0.0-alpha.1] - 2026-12-12
 
 The first published release: a public preview on npm's `next` dist-tag
 (`npm install @octoverse-id/octonomy@next`). It covers every REST operation of Octonomy server 3.2.2
